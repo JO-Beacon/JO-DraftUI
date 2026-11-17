@@ -1,6 +1,7 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/material.dart' show SelectionChangedCause, TextSelectionToolbar;
+import 'package:flutter/material.dart'
+    show SelectionChangedCause, TextSelectionToolbar;
 
 import '../tokens.dart';
 
@@ -392,10 +393,8 @@ class _JoTextInputState extends State<JoTextInput> {
         focusNode: _focus,
         style: JoTheme.ui(context).copyWith(fontSize: 13, color: p.text),
         hint: widget.placeholder,
-        hintStyle: JoTheme.ui(context).copyWith(
-          fontSize: 13,
-          color: p.secondary,
-        ),
+        hintStyle: JoTheme.ui(context)
+            .copyWith(fontSize: 13, color: p.secondary),
         onChanged: widget.onChanged,
         onSubmitted: widget.onSubmitted,
         inputFormatters: widget.inputFormatters,

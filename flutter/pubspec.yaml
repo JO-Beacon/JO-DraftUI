@@ -1,6 +1,6 @@
 name: jo_draftui
 description: "JO-DraftUI：纸与线，一套为桌面工具而作的界面语言。"
-version: 0.1.0
+version: 0.1.1
 homepage: https://github.com/JO-Beacon
 
 environment:
@@ -34,15 +34,25 @@ flutter:
     - family: RemixIcon
       fonts:
         - asset: assets/fonts/remixicon.ttf
+    # 思源黑体 / 思源等宽是可变字体：同一份文件按字重注册多次，
+    # 引擎才会按 wght 轴取真字重，而不是拿唯一那一档合成加粗。
     - family: NotoSansSC
       fonts:
         - asset: assets/fonts/NotoSansSC-VF.ttf
+          weight: 400
+        - asset: assets/fonts/NotoSansSC-VF.ttf
+          weight: 500
+        - asset: assets/fonts/NotoSansSC-VF.ttf
+          weight: 700
     - family: NotoSerifSC
       fonts:
         - asset: assets/fonts/NotoSerifSC-VF.ttf
     - family: NotoSansMono
       fonts:
         - asset: assets/fonts/NotoSansMono-VF.ttf
+          weight: 400
+        - asset: assets/fonts/NotoSansMono-VF.ttf
+          weight: 700
 
   # To add assets to your package, add an assets section, like this:
   # assets:

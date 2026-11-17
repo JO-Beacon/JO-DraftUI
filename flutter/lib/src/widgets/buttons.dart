@@ -53,8 +53,8 @@ class JoIconAction extends StatelessWidget {
           final Color fgColor = !enabled
               ? p.secondary.withValues(alpha: 0.5)
               : inverted
-                  ? p.bg
-                  : ((hover || down) ? p.text : p.icon);
+              ? p.bg
+              : ((hover || down) ? p.text : p.icon);
           return AnimatedContainer(
             duration: kJoTapMs,
             curve: Curves.easeOut,
@@ -121,7 +121,9 @@ class JoButton extends StatelessWidget {
             duration: kJoTapMs,
             curve: Curves.easeOut,
             style: JoTheme.meta(context).copyWith(
-              color: hover || down ? (enabled ? (danger ? base : p.text) : base) : base,
+              color: hover || down
+                  ? (enabled ? (danger ? base : p.text) : base)
+                  : base,
             ),
             child: Text(text),
           ),

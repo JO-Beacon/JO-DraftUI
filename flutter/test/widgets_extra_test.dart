@@ -7,9 +7,9 @@ import 'package:jo_draftui/jo_draftui.dart';
 Widget _wrapCore(JoSettings settings, Widget child) => Localizations(
   locale: const Locale('zh'),
   delegates: const [
-        DefaultWidgetsLocalizations.delegate,
-        JoCupertinoLocalizationsDelegate(),
-      ],
+    DefaultWidgetsLocalizations.delegate,
+    JoCupertinoLocalizationsDelegate(),
+  ],
   child: Directionality(
     textDirection: TextDirection.ltr,
     child: JoTheme(
@@ -194,20 +194,18 @@ void main() {
 
   testWidgets('JoPageHeader 渲染标题并响应返回', (tester) async {
     var back = false;
-    await tester.pumpWidget(wrap(JoPageHeader(
-      title: '设置',
-      onBack: () => back = true,
-    )));
+    await tester.pumpWidget(
+      wrap(JoPageHeader(title: '设置', onBack: () => back = true)),
+    );
     expect(find.text('设置'), findsOneWidget);
     await tester.tap(find.byIcon(JoIcons.arrowLeft));
     expect(back, isTrue);
   });
 
   testWidgets('JoKeyField 显示当前键位并进入捕获', (tester) async {
-    await tester.pumpWidget(wrap(JoKeyField(
-      spec: 'Ctrl+E',
-      onChanged: (_) {},
-    )));
+    await tester.pumpWidget(
+      wrap(JoKeyField(spec: 'Ctrl+E', onChanged: (_) {})),
+    );
     expect(find.text('Ctrl+E'), findsOneWidget);
     await tester.tap(find.text('Ctrl+E'));
     await tester.pump();

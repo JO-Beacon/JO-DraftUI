@@ -38,8 +38,9 @@ class _JoTapState extends State<JoTap> {
         _down = false;
       }),
       child: GestureDetector(
-        behavior:
-            widget.opaque ? HitTestBehavior.opaque : HitTestBehavior.deferToChild,
+        behavior: widget.opaque
+            ? HitTestBehavior.opaque
+            : HitTestBehavior.deferToChild,
         onTapDown: enabled ? (_) => setState(() => _down = true) : null,
         onTapUp: enabled ? (_) => setState(() => _down = false) : null,
         onTapCancel: () => setState(() => _down = false),

@@ -93,7 +93,8 @@ class _JoSplitterState extends State<JoSplitter> {
   }
 
   void _update(DragUpdateDetails d) {
-    final double moved = (widget.axis == JoSplitterAxis.horizontal
+    final double moved =
+        (widget.axis == JoSplitterAxis.horizontal
             ? d.globalPosition.dx
             : d.globalPosition.dy) -
         _startX;
@@ -111,7 +112,9 @@ class _JoSplitterState extends State<JoSplitter> {
     final bool lit = _hover || _active;
     final bool h = widget.axis == JoSplitterAxis.horizontal;
     return MouseRegion(
-      cursor: h ? SystemMouseCursors.resizeColumn : SystemMouseCursors.resizeRow,
+      cursor: h
+          ? SystemMouseCursors.resizeColumn
+          : SystemMouseCursors.resizeRow,
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
       child: GestureDetector(
@@ -130,7 +133,8 @@ class _JoSplitterState extends State<JoSplitter> {
             gradient: LinearGradient(
               begin: h ? Alignment.centerLeft : Alignment.topCenter,
               end: h ? Alignment.centerRight : Alignment.bottomCenter,
-              colors: widget.colors ??
+              colors:
+                  widget.colors ??
                   (widget.growsRight
                       ? <Color>[p.surface, p.bg]
                       : <Color>[p.bg, p.surface]),

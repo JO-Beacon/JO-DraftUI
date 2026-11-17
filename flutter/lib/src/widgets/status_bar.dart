@@ -33,9 +33,9 @@ class JoStatusBar extends StatelessWidget {
             child: Text(
               left,
               overflow: TextOverflow.ellipsis,
-              style: JoTheme.meta(context).copyWith(
-                color: error ? const Color(0xFFC42B1C) : p.secondary,
-              ),
+              style: JoTheme.meta(
+                context,
+              ).copyWith(color: error ? const Color(0xFFC42B1C) : p.secondary),
             ),
           ),
           if (right != null)

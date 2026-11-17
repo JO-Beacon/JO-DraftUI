@@ -51,7 +51,8 @@ class JoSegment<T> extends StatelessWidget {
           child: AnimatedDefaultTextStyle(
             duration: kJoTapMs,
             curve: Curves.easeOut,
-            style: JoTheme.meta(context).copyWith(color: on ? p.accent : p.secondary),
+            style: JoTheme.meta(context)
+                .copyWith(color: on ? p.accent : p.secondary),
             child: Text(o.label),
           ),
         );
@@ -77,10 +78,8 @@ class JoSection extends StatelessWidget {
           padding: const EdgeInsets.only(bottom: JoSpace.s2),
           child: Text(
             title,
-            style: JoTheme.meta(context).copyWith(
-              color: p.secondary,
-              letterSpacing: 1.2,
-            ),
+            style: JoTheme.meta(context)
+                .copyWith(color: p.secondary, letterSpacing: 1.2),
           ),
         ),
         Container(
@@ -131,7 +130,8 @@ class JoField extends StatelessWidget {
             children: <Widget>[
               Text(
                 label,
-                style: JoTheme.ui(context).copyWith(fontSize: 14, color: p.text),
+                style: JoTheme.ui(context)
+                    .copyWith(fontSize: 14, color: p.text),
               ),
               if (hint != null)
                 Padding(
@@ -184,7 +184,8 @@ class JoToggle extends StatelessWidget {
           ),
           child: Text(
             on ? onLabel : offLabel,
-            style: JoTheme.meta(context).copyWith(color: on ? p.accent : p.secondary),
+            style: JoTheme.meta(context)
+                .copyWith(color: on ? p.accent : p.secondary),
           ),
         );
       },

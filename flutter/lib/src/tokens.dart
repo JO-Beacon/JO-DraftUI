@@ -177,10 +177,10 @@ class JoSettings {
   String get codeFamily => monoFamily ?? JoFonts.mono;
 
   TextStyle bodyStyle(Color color) => JoFonts.body.copyWith(
-        fontFamily: bodyFamily,
-        fontSize: bodySize,
-        color: color,
-      );
+    fontFamily: bodyFamily,
+    fontSize: bodySize,
+    color: color,
+  );
 
   JoSettings copyWith({
     bool? isDark,

@@ -31,7 +31,8 @@ class JoListSection extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         Padding(
-          padding: titlePadding ??
+          padding:
+              titlePadding ??
               const EdgeInsets.fromLTRB(
                 JoSpace.s3,
                 JoSpace.s3,
@@ -40,15 +41,14 @@ class JoListSection extends StatelessWidget {
               ),
           child: Text(
             title,
-            style: JoTheme.meta(context).copyWith(
-              color: p.secondary,
-              letterSpacing: 1.2,
-            ),
+            style: JoTheme.meta(context)
+                .copyWith(color: p.secondary, letterSpacing: 1.2),
           ),
         ),
         if (actions.isNotEmpty) ...[
           Padding(
-            padding: actionsPadding ??
+            padding:
+                actionsPadding ??
                 const EdgeInsets.fromLTRB(
                   JoSpace.s2,
                   0,

@@ -75,7 +75,8 @@ class JoListRow extends StatelessWidget {
                       Text(
                         subtitle!,
                         overflow: TextOverflow.ellipsis,
-                        style: JoTheme.meta(context).copyWith(color: p.secondary),
+                        style: JoTheme.meta(context)
+                            .copyWith(color: p.secondary),
                       ),
                   ],
                 ),

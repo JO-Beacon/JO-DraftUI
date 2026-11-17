@@ -47,10 +47,8 @@ class _GalleryAppState extends State<GalleryApp> {
         child: Overlay(
           initialEntries: [
             OverlayEntry(
-              builder: (_) => const ColoredBox(
-                color: Color(0xFF0E0F12),
-                child: Gallery(),
-              ),
+              builder: (_) =>
+                  const ColoredBox(color: Color(0xFF0E0F12), child: Gallery()),
             ),
           ],
         ),
@@ -86,21 +84,23 @@ class _GalleryState extends State<Gallery> {
     final p = JoTheme.of(context);
     return Column(
       children: [
-        JoMenuBar(menus: [
-          JoMenu('文件', [
-            JoMenuItem('打开世界…', onTap: () => setState(() => status = '打开世界')),
-            JoMenuItem('保存', onTap: () => setState(() => status = '已保存')),
-            const JoMenuItem('', divider: true),
-            const JoMenuItem('退出'),
-          ]),
-          JoMenu('编辑', [
-            const JoMenuItem('撤销'),
-            const JoMenuItem('重做'),
-          ]),
-          JoMenu('帮助', [
-            JoMenuItem('关于', onTap: () => setState(() => status = 'JO-DraftUI 0.1.0')),
-          ]),
-        ]),
+        JoMenuBar(
+          menus: [
+            JoMenu('文件', [
+              JoMenuItem('打开世界…', onTap: () => setState(() => status = '打开世界')),
+              JoMenuItem('保存', onTap: () => setState(() => status = '已保存')),
+              const JoMenuItem('', divider: true),
+              const JoMenuItem('退出'),
+            ]),
+            JoMenu('编辑', [const JoMenuItem('撤销'), const JoMenuItem('重做')]),
+            JoMenu('帮助', [
+              JoMenuItem(
+                '关于',
+                onTap: () => setState(() => status = 'JO-DraftUI 0.1.0'),
+              ),
+            ]),
+          ],
+        ),
         Expanded(
           child: Row(
             children: [

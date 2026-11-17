@@ -43,7 +43,8 @@ class _JoDropdownState<T> extends State<JoDropdown<T>> {
 
   void _open() {
     _close();
-    final RenderBox? box = _key.currentContext?.findRenderObject() as RenderBox?;
+    final RenderBox? box =
+        _key.currentContext?.findRenderObject() as RenderBox?;
     if (box == null) return;
 
     _entry = buildJoPopup(

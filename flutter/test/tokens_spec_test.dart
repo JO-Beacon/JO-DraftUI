@@ -16,11 +16,11 @@ void main() {
   });
 
   Color hex(String s) => Color(
-        0xFF000000 |
-            int.parse(s.substring(1, 3), radix: 16) << 16 |
-            int.parse(s.substring(3, 5), radix: 16) << 8 |
-            int.parse(s.substring(5, 7), radix: 16),
-      );
+    0xFF000000 |
+        int.parse(s.substring(1, 3), radix: 16) << 16 |
+        int.parse(s.substring(3, 5), radix: 16) << 8 |
+        int.parse(s.substring(5, 7), radix: 16),
+  );
 
   test('形状', () {
     expect(JoShape.radius, spec['shape']['radius']);
