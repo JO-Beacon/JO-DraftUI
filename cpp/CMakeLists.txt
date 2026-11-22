@@ -12,6 +12,7 @@ endif()
 
 add_library(jo_draftui STATIC
     src/canvas_factory.cpp
+    src/window_factory.cpp
     src/d2d/canvas_d2d.cpp
     src/controls/basic.cpp
     src/controls/kit.cpp

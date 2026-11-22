@@ -23,6 +23,32 @@ COLORREF to_colorref(Color color) {
 #ifndef DWMSBT_NONE
 #define DWMSBT_NONE 1
 #endif
+
+/// 平台无关的光标形状 -> Win32 系统光标。
+HCURSOR cursor_for(CursorShape shape) {
+    LPCWSTR id = IDC_ARROW;
+    switch (shape) {
+        case CursorShape::arrow:
+            id = IDC_ARROW;
+            break;
+        case CursorShape::text:
+            id = IDC_IBEAM;
+            break;
+        case CursorShape::hand:
+            id = IDC_HAND;
+            break;
+        case CursorShape::resize_ns:
+            id = IDC_SIZENS;
+            break;
+        case CursorShape::resize_we:
+            id = IDC_SIZEWE;
+            break;
+        case CursorShape::move:
+            id = IDC_SIZEALL;
+            break;
+    }
+    return LoadCursorW(nullptr, id);
+}
 }
 
 Window::Window() = default;
@@ -72,6 +98,8 @@ int Window::run() {
 void Window::invalidate() {
     if (window_ != nullptr) InvalidateRect(window_, nullptr, FALSE);
 }
+
+void Window::quit() { PostQuitMessage(0); }
 
 HWND Window::hwnd() const {
     return window_;
@@ -191,14 +219,18 @@ void Window::set_ime_position(const Rect& caret) {
     ImmReleaseContext(window_, context);
 }
 
-void Window::set_timer(UINT id, UINT milliseconds, TimerCallback callback) {
-    timer_callbacks_[id] = std::move(callback);
-    if (window_ != nullptr) SetTimer(window_, id, milliseconds, nullptr);
+void Window::set_timer(std::uint32_t id, std::uint32_t delay_ms,
+                       TimerCallback callback, TimerMode mode) {
+    timers_[id] = TimerEntry{mode, std::move(callback)};
+    if (window_ != nullptr) {
+        SetTimer(window_, static_cast<UINT_PTR>(id),
+                 static_cast<UINT>(delay_ms), nullptr);
+    }
 }
 
-void Window::kill_timer(UINT id) {
-    timer_callbacks_.erase(id);
-    if (window_ != nullptr) KillTimer(window_, id);
+void Window::kill_timer(std::uint32_t id) {
+    timers_.erase(id);
+    if (window_ != nullptr) KillTimer(window_, static_cast<UINT_PTR>(id));
 }
 
 void Window::set_mouse_leave_callback(LeaveCallback callback) {
@@ -321,9 +353,17 @@ LRESULT Window::handle_message(HWND window, UINT message, WPARAM wparam,
             if (mouse_leave_callback_) mouse_leave_callback_();
             return 0;
         case WM_TIMER: {
-            const auto it = timer_callbacks_.find(static_cast<UINT>(wparam));
-            if (it != timer_callbacks_.end() && it->second) {
-                it->second();
+            const auto id = static_cast<std::uint32_t>(wparam);
+            const auto it = timers_.find(id);
+            if (it != timers_.end()) {
+                // 单次定时器：先注销再回调，回调里可以安全地重新挂载。
+                const TimerMode mode = it->second.mode;
+                TimerCallback callback = std::move(it->second.callback);
+                if (mode == TimerMode::once) {
+                    timers_.erase(it);
+                    KillTimer(window, static_cast<UINT_PTR>(id));
+                }
+                if (callback) callback();
                 return 0;
             }
             break;
@@ -347,7 +387,7 @@ LRESULT Window::handle_message(HWND window, UINT message, WPARAM wparam,
             break;
         case WM_SETCURSOR:
             if (LOWORD(lparam) == HTCLIENT && cursor_callback_) {
-                SetCursor(cursor_callback_());
+                SetCursor(cursor_for(cursor_callback_()));
                 return TRUE;
             }
             break;

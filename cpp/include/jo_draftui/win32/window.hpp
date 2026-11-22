@@ -8,64 +8,64 @@
 
 #include <windows.h>
 
-#include "jo_draftui/canvas.hpp"
+#include "jo_draftui/window.hpp"
 
 namespace jo::draftui::win32 {
 
-/// A small Win32 host for the Direct2D canvas. It intentionally does not
-/// implement an application framework: callers own layout and state.
-class Window {
+/// Win32 宿主：平台无关窗口接口的一个实现。
+/// 标题栏外观（暗色、DWM 配色）是 Windows 专属能力，留在本类上，不进接口。
+class Window final : public jo::draftui::WindowHost {
 public:
-    using PaintCallback =
-        std::function<void(Canvas& canvas, const Rect& client, float scale)>;
-    using MouseMoveCallback = std::function<void(float x, float y)>;
-    using MouseButtonCallback =
-        std::function<void(float x, float y, bool down)>;
-    using LeaveCallback = std::function<void()>;
-    using CanvasInitCallback = std::function<void(Canvas&)>;
-    using KeyCallback = std::function<bool(UINT)>;
-    using CharCallback = std::function<bool(wchar_t)>;
-    using WheelCallback = std::function<void(int)>;
-    using DoubleClickCallback = std::function<void(float x, float y)>;
-    using CursorCallback = std::function<HCURSOR()>;
-    using ImeCallback = std::function<void(std::wstring_view text,
-                                          bool committed)>;
-    using TimerCallback = std::function<void()>;
+    using PaintCallback = WindowHost::PaintCallback;
+    using MouseMoveCallback = WindowHost::MouseMoveCallback;
+    using MouseButtonCallback = WindowHost::MouseButtonCallback;
+    using LeaveCallback = WindowHost::LeaveCallback;
+    using CanvasInitCallback = WindowHost::CanvasInitCallback;
+    using KeyCallback = WindowHost::KeyCallback;
+    using CharCallback = WindowHost::CharCallback;
+    using WheelCallback = WindowHost::WheelCallback;
+    using DoubleClickCallback = WindowHost::DoubleClickCallback;
+    using CursorCallback = WindowHost::CursorCallback;
+    using ImeCallback = WindowHost::ImeCallback;
+    using TimerCallback = WindowHost::TimerCallback;
 
     Window();
-    ~Window();
+    ~Window() override;
 
     Window(const Window&) = delete;
     Window& operator=(const Window&) = delete;
 
-    bool create(const std::wstring& title, int width, int height);
-    int run();
-    void invalidate();
+    bool create(const std::wstring& title, int width, int height) override;
+    int run() override;
+    void quit() override;
+    void invalidate() override;
 
     HWND hwnd() const;
-    float scale() const;
+    float scale() const override;
 
     void set_dark_titlebar(bool dark);
     /// 必须在 create() 之前调用，决定使用哪个画布后端。
-    void set_canvas_backend(CanvasBackend backend);
+    void set_canvas_backend(CanvasBackend backend) override;
     void set_titlebar_theme(bool dark, Color background, Color border,
                             Color text);
-    void set_canvas_init_callback(CanvasInitCallback callback);
-    void set_key_callback(KeyCallback callback);
-    void set_char_callback(CharCallback callback);
-    void set_wheel_callback(WheelCallback callback);
-    void set_paint_callback(PaintCallback callback);
-    void set_mouse_move_callback(MouseMoveCallback callback);
-    void set_mouse_button_callback(MouseButtonCallback callback);
-    void set_middle_button_callback(MouseButtonCallback callback);
-    void set_right_button_callback(MouseButtonCallback callback);
-    void set_double_click_callback(DoubleClickCallback callback);
-    void set_cursor_callback(CursorCallback callback);
-    void set_ime_callback(ImeCallback callback);
-    void set_ime_position(const Rect& caret);
-    void set_timer(UINT id, UINT milliseconds, TimerCallback callback);
-    void kill_timer(UINT id);
-    void set_mouse_leave_callback(LeaveCallback callback);
+    void set_canvas_init_callback(CanvasInitCallback callback) override;
+    void set_key_callback(KeyCallback callback) override;
+    void set_char_callback(CharCallback callback) override;
+    void set_wheel_callback(WheelCallback callback) override;
+    void set_paint_callback(PaintCallback callback) override;
+    void set_mouse_move_callback(MouseMoveCallback callback) override;
+    void set_mouse_button_callback(MouseButtonCallback callback) override;
+    void set_middle_button_callback(MouseButtonCallback callback) override;
+    void set_right_button_callback(MouseButtonCallback callback) override;
+    void set_double_click_callback(DoubleClickCallback callback) override;
+    void set_cursor_callback(CursorCallback callback) override;
+    void set_ime_callback(ImeCallback callback) override;
+    void set_ime_position(const Rect& caret) override;
+    void set_timer(std::uint32_t id, std::uint32_t delay_ms,
+                   TimerCallback callback,
+                   TimerMode mode = TimerMode::once) override;
+    void kill_timer(std::uint32_t id) override;
+    void set_mouse_leave_callback(LeaveCallback callback) override;
 
 private:
     static LRESULT CALLBACK window_proc(HWND window, UINT message,
@@ -93,7 +93,11 @@ private:
     DoubleClickCallback double_click_callback_;
     CursorCallback cursor_callback_;
     ImeCallback ime_callback_;
-    std::map<UINT, TimerCallback> timer_callbacks_;
+    struct TimerEntry {
+        TimerMode mode = TimerMode::once;
+        TimerCallback callback;
+    };
+    std::map<std::uint32_t, TimerEntry> timers_;
     LeaveCallback mouse_leave_callback_;
     bool tracking_leave_ = false;
     bool dark_titlebar_ = false;
