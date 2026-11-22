@@ -22,7 +22,7 @@ public:
     using MouseButtonCallback =
         std::function<void(float x, float y, bool down)>;
     using LeaveCallback = std::function<void()>;
-    using CanvasInitCallback = std::function<void(D2DCanvas&)>;
+    using CanvasInitCallback = std::function<void(Canvas&)>;
     using KeyCallback = std::function<bool(UINT)>;
     using CharCallback = std::function<bool(wchar_t)>;
     using WheelCallback = std::function<void(int)>;
@@ -46,6 +46,8 @@ public:
     float scale() const;
 
     void set_dark_titlebar(bool dark);
+    /// 必须在 create() 之前调用，决定使用哪个画布后端。
+    void set_canvas_backend(CanvasBackend backend);
     void set_titlebar_theme(bool dark, Color background, Color border,
                             Color text);
     void set_canvas_init_callback(CanvasInitCallback callback);
@@ -75,7 +77,8 @@ private:
     float dpi_scale(HWND window) const;
 
     HWND window_ = nullptr;
-    std::unique_ptr<D2DCanvas> canvas_;
+    std::unique_ptr<Canvas> canvas_;
+    CanvasBackend backend_ = CanvasBackend::direct2d;
     UINT canvas_width_ = 0;
     UINT canvas_height_ = 0;
     CanvasInitCallback canvas_init_callback_;

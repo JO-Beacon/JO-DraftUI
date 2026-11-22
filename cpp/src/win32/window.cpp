@@ -118,6 +118,11 @@ void Window::apply_titlebar_theme() {
 
 void Window::set_canvas_init_callback(CanvasInitCallback callback) {
     canvas_init_callback_ = std::move(callback);
+    // create() 期间可能已经完成了画布初始化；此时补调一次，
+    // 否则字体注册这类一次性初始化永远不会发生。
+    if (canvas_initialized_ && canvas_) {
+        canvas_init_callback_(*canvas_);
+    }
 }
 
 void Window::set_key_callback(KeyCallback callback) {
@@ -200,6 +205,11 @@ void Window::set_mouse_leave_callback(LeaveCallback callback) {
     mouse_leave_callback_ = std::move(callback);
 }
 
+void Window::set_canvas_backend(CanvasBackend backend) {
+    if (window_ != nullptr) return;  // 创建后不可切换
+    backend_ = backend;
+}
+
 float Window::dpi_scale(HWND window) const {
     if (window == nullptr) return 1.0f;
     const UINT dpi = GetDpiForWindow(window);
@@ -210,11 +220,12 @@ void Window::ensure_canvas(HWND window, UINT width, UINT height) {
     if (width == 0 || height == 0) return;
     if (!canvas_) {
         try {
-            canvas_ = std::make_unique<D2DCanvas>(window);
+            canvas_ = create_canvas(backend_, window);
         } catch (...) {
             canvas_.reset();
             return;
         }
+        if (!canvas_) return;
     }
     if (canvas_width_ == width && canvas_height_ == height &&
         canvas_->valid()) {
