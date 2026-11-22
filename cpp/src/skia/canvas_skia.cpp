@@ -3,23 +3,18 @@
 #include <windows.h>
 
 #include <cstdint>
-#include <map>
 #include <string>
 
 #include "include/core/SkCanvas.h"
 #include "include/core/SkColor.h"
-#include "include/core/SkFont.h"
-#include "include/core/SkFontMgr.h"
-#include "include/core/SkFontMetrics.h"
 #include "include/core/SkImageInfo.h"
 #include "include/core/SkPaint.h"
 #include "include/core/SkPixmap.h"
 #include "include/core/SkRRect.h"
 #include "include/core/SkRect.h"
 #include "include/core/SkSurface.h"
-#include "include/core/SkTypeface.h"
-#include "include/ports/SkFontMgr_directory.h"
-#include "include/ports/SkFontMgr_empty.h"
+
+#include "jo_draftui/skia_text.hpp"
 
 namespace jo::draftui {
 namespace {
@@ -32,23 +27,6 @@ SkRect to_sk(const Rect& rect) {
     return SkRect::MakeLTRB(rect.left, rect.top, rect.right, rect.bottom);
 }
 
-std::string to_utf8(std::wstring_view text) {
-    if (text.empty()) return {};
-    const int length = WideCharToMultiByte(CP_UTF8, 0, text.data(),
-                                           static_cast<int>(text.size()),
-                                           nullptr, 0, nullptr, nullptr);
-    if (length <= 0) return {};
-    std::string out(static_cast<std::size_t>(length), '\0');
-    WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()),
-                        out.data(), length, nullptr, nullptr);
-    return out;
-}
-
-sk_sp<SkFontMgr> make_font_mgr() {
-    // 用空字体管理器 + 显式加载字体文件，避免扫描整个系统字体目录。
-    return SkFontMgr_New_Custom_Empty();
-}
-
 }  // namespace
 
 struct SkiaCanvas::Impl {
@@ -56,13 +34,12 @@ struct SkiaCanvas::Impl {
     unsigned width = 0;
     unsigned height = 0;
     sk_sp<SkSurface> surface;
-    sk_sp<SkFontMgr> font_mgr;
-    std::map<int, sk_sp<SkTypeface>> faces;
+    std::unique_ptr<skia::TextLayout> text;
 };
 
 SkiaCanvas::SkiaCanvas(HWND window) : impl_(std::make_unique<Impl>()) {
     impl_->window = window;
-    impl_->font_mgr = make_font_mgr();
+    impl_->text = std::make_unique<skia::TextLayout>();
 }
 
 SkiaCanvas::~SkiaCanvas() = default;
@@ -115,11 +92,7 @@ void SkiaCanvas::end_draw() {
 
 bool SkiaCanvas::add_font_file(const std::filesystem::path& path,
                                FontFamily family) {
-    if (!impl_->font_mgr) return false;
-    auto typeface = impl_->font_mgr->makeFromFile(path.string().c_str());
-    if (!typeface) return false;
-    impl_->faces[static_cast<int>(family)] = std::move(typeface);
-    return true;
+    return impl_->text && impl_->text->add_font_file(path, family);
 }
 
 void SkiaCanvas::clear(Color color) {
@@ -179,63 +152,14 @@ void SkiaCanvas::draw_line(float x1, float y1, float x2, float y2, Color color,
 
 void SkiaCanvas::draw_text(const Rect& rect, std::wstring_view text,
                            const TextStyle& style) {
-    if (!impl_->surface || text.empty()) return;
-
-    sk_sp<SkTypeface> typeface;
-    auto it = impl_->faces.find(static_cast<int>(style.family));
-    if (it != impl_->faces.end()) typeface = it->second;
-
-    SkFont font(typeface, style.size);
-    font.setEdging(SkFont::Edging::kAntiAlias);
-    if (style.weight != FontWeight::normal) font.setEmbolden(true);
-
-    const std::string utf8 = to_utf8(text);
-    const float text_width =
-        font.measureText(utf8.data(), utf8.size(), SkTextEncoding::kUTF8);
-
-    float x = rect.left;
-    if (style.align == TextAlign::center) {
-        x = rect.left + (rect.width() - text_width) * 0.5f;
-    } else if (style.align == TextAlign::trailing) {
-        x = rect.right - text_width;
-    }
-
-    SkFontMetrics metrics{};
-    font.getMetrics(&metrics);
-    float y = rect.top - metrics.fAscent;
-    if (style.center_vertical) {
-        const float text_height = metrics.fDescent - metrics.fAscent;
-        y = rect.top + (rect.height() - text_height) * 0.5f - metrics.fAscent;
-    }
-
-    SkPaint paint;
-    paint.setColor4f(to_sk(style.color));
-    paint.setAntiAlias(true);
-
-    SkCanvas* canvas = impl_->surface->getCanvas();
-    if (style.wrap) {
-        canvas->save();
-        canvas->clipRect(to_sk(rect));
-        canvas->drawSimpleText(utf8.data(), utf8.size(), SkTextEncoding::kUTF8,
-                               x, y, font, paint);
-        canvas->restore();
-    } else {
-        canvas->drawSimpleText(utf8.data(), utf8.size(), SkTextEncoding::kUTF8,
-                               x, y, font, paint);
-    }
+    if (!impl_->surface) return;
+    impl_->text->draw(impl_->surface->getCanvas(), rect, text, style);
 }
 
 float SkiaCanvas::measure_text(std::wstring_view text,
                                const TextStyle& style) {
-    if (text.empty()) return 0.0f;
-
-    sk_sp<SkTypeface> typeface;
-    auto it = impl_->faces.find(static_cast<int>(style.family));
-    if (it != impl_->faces.end()) typeface = it->second;
-
-    SkFont font(typeface, style.size);
-    const std::string utf8 = to_utf8(text);
-    return font.measureText(utf8.data(), utf8.size(), SkTextEncoding::kUTF8);
+    if (!impl_->text) return 0.0f;
+    return impl_->text->measure(text, style);
 }
 
 void SkiaCanvas::push_clip(const Rect& rect) {
@@ -246,8 +170,7 @@ void SkiaCanvas::push_clip(const Rect& rect) {
 }
 
 void SkiaCanvas::pop_clip() {
-    if (!impl_->surface) return;
-    impl_->surface->getCanvas()->restore();
+    if (impl_->surface) impl_->surface->getCanvas()->restore();
 }
 
 void SkiaCanvas::push_translate(float x, float y) {
@@ -258,8 +181,7 @@ void SkiaCanvas::push_translate(float x, float y) {
 }
 
 void SkiaCanvas::pop_transform() {
-    if (!impl_->surface) return;
-    impl_->surface->getCanvas()->restore();
+    if (impl_->surface) impl_->surface->getCanvas()->restore();
 }
 
 }  // namespace jo::draftui

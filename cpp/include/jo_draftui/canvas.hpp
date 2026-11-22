@@ -36,6 +36,8 @@ struct TextStyle {
     TextAlign align = TextAlign::leading;
     bool center_vertical = false;
     bool wrap = false;
+    /// 行高倍数（1.0 = 单倍行距）。0 表示用字体默认行距。
+    float line_height = 0.0f;
 };
 
 /// Drawing surface used by JO-DraftUI controls. Coordinates are physical

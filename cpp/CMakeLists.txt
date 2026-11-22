@@ -51,6 +51,8 @@ endif()
 option(JO_DRAFTUI_SKIA "Build the Skia canvas backend" OFF)
 set(JO_SKIA_DIR "" CACHE PATH "Skia source checkout (contains include/ and out/)")
 set(JO_SKIA_LIB "" CACHE FILEPATH "Path to skia.lib; defaults to <JO_SKIA_DIR>/out/Release/skia.lib")
+set(JO_SKIA_MODULES_DIR "${JO_SKIA_DIR}/out/Release" CACHE PATH
+    "Directory holding skparagraph / skshaper / skunicode / icu libs")
 
 if (JO_DRAFTUI_SKIA)
     if (NOT EXISTS "${JO_SKIA_DIR}/include/core/SkSurface.h")
@@ -64,8 +66,24 @@ if (JO_DRAFTUI_SKIA)
         message(FATAL_ERROR "找不到 skia 静态库：${JO_SKIA_LIB}")
     endif()
 
-    target_sources(jo_draftui PRIVATE src/skia/canvas_skia.cpp)
+    # SkParagraph 是独立模块库，和 skia.lib 一起构建在同一目录。
+    set(JO_SKIA_TEXT_LIBS "")
+    foreach(module skparagraph skshaper skunicode_icu skunicode_core icu
+            harfbuzz)
+        set(lib "${JO_SKIA_MODULES_DIR}/${module}.lib")
+        if (NOT EXISTS "${lib}")
+            message(FATAL_ERROR "找不到 Skia 模块库：${lib}")
+        endif()
+        list(APPEND JO_SKIA_TEXT_LIBS "${lib}")
+    endforeach()
+
+    target_sources(jo_draftui PRIVATE
+        src/skia/canvas_skia.cpp
+        src/skia/skia_text.cpp)
     target_include_directories(jo_draftui PRIVATE "${JO_SKIA_DIR}")
-    target_link_libraries(jo_draftui PUBLIC "${JO_SKIA_LIB}")
+    target_link_libraries(jo_draftui PUBLIC "${JO_SKIA_LIB}"
+        ${JO_SKIA_TEXT_LIBS})
     target_compile_definitions(jo_draftui PUBLIC JO_DRAFTUI_HAS_SKIA=1)
+    # 运行时依赖：SkParagraph 的 ICU 版 SkUnicode 需要可执行文件旁边有
+    # icudtl.dat（在 JO_SKIA_MODULES_DIR 下），由使用方负责拷贝。
 endif()
