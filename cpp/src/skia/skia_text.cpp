@@ -181,15 +181,18 @@ bool TextLayout::add_font_file(const std::filesystem::path& path,
 
 float TextLayout::measure(std::wstring_view text, const TextStyle& style) {
     if (!valid()) return 0.0f;
-    auto paragraph = impl_->build(text, style, kUnboundedWidth, false);
+    TextStyle measured = style;
+    measured.align = TextAlign::leading;
+    auto paragraph = impl_->build(text, measured, kUnboundedWidth, false);
     return paragraph ? paragraph->getLongestLine() : 0.0f;
 }
 
 void TextLayout::draw(SkCanvas* canvas, const Rect& rect,
                       std::wstring_view text, const TextStyle& style) {
     if (canvas == nullptr || !valid()) return;
-    const float layout_width =
-        style.wrap ? std::max(1.0f, rect.width()) : kUnboundedWidth;
+    // 对齐（居中/右对齐）是相对排版宽度算的，所以非换行模式也按矩形宽度排版；
+    // 否则居中文本会被排到 100000px 宽的行里，整段跑出屏幕。
+    const float layout_width = std::max(1.0f, rect.width());
     auto paragraph = impl_->build(text, style, layout_width, style.wrap);
     if (!paragraph) return;
 
