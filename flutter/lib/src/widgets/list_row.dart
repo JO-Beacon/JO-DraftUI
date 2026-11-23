@@ -5,7 +5,7 @@ import 'tap.dart';
 
 /// 列表行：悬停、选中、点击。
 ///
-/// - 选中：底色用强调色 14%，文字用强调色，左侧 2px 强调色竖线
+/// - 选中：底色用 bg（比 surface 暗一档），文字用强调色，左侧 2px 强调色竖线
 /// - 悬停：底色用正文色 9%
 /// - 有 subtitle 时高 42，否则 30
 class JoListRow extends StatelessWidget {
@@ -36,7 +36,7 @@ class JoListRow extends StatelessWidget {
       onTap: onTap,
       builder: (BuildContext context, bool hover, bool down) {
         final Color? bg = selected
-            ? p.accent.withValues(alpha: 0.14)
+            ? p.bg
             : (hover ? p.text.withValues(alpha: 0.09) : null);
         return Container(
           height: height ?? (subtitle == null ? 30 : 42),

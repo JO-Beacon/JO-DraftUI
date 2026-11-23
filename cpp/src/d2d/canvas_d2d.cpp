@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <fstream>
 #include <iterator>
 #include <stdexcept>
@@ -235,16 +236,123 @@ void D2DCanvas::fill_rounded_rect(const Rect& rect, float radius,
 void D2DCanvas::stroke_rect(const Rect& rect, Color color, float width) {
     if (!impl_->brush) return;
     impl_->brush->SetColor(to_d2d(color));
-    impl_->target->DrawRectangle(to_d2d(rect), impl_->brush.Get(), width);
+
+    // 1px 线对齐到设备像素：D2D 默认把描边居中在小数坐标上，
+    // 1px 会被拆成两行半透明像素。这里按当前平移把边吸附到整像素，
+    // 再用四条 1px 实心边画在矩形内侧，和 Flutter 的 BoxDecoration 一致。
+    D2D1_MATRIX_3X2_F transform{};
+    impl_->target->GetTransform(&transform);
+    const bool translation_only =
+        std::abs(transform._11 - 1.0f) < 0.0001f &&
+        std::abs(transform._22 - 1.0f) < 0.0001f &&
+        std::abs(transform._12) < 0.0001f &&
+        std::abs(transform._21) < 0.0001f;
+    const int thickness =
+        std::max(1, static_cast<int>(std::lround(width * transform._11)));
+    if (!translation_only || thickness > 4) {
+        impl_->target->DrawRectangle(to_d2d(rect), impl_->brush.Get(), width);
+        return;
+    }
+
+    const float left =
+        std::round(rect.left + transform._31) - transform._31;
+    const float top = std::round(rect.top + transform._32) - transform._32;
+    const float right =
+        std::round(rect.right + transform._31) - transform._31;
+    const float bottom =
+        std::round(rect.bottom + transform._32) - transform._32;
+    if (right <= left || bottom <= top) return;
+
+    const float line = static_cast<float>(thickness);
+    impl_->target->FillRectangle(
+        D2D1::RectF(left, top, right, top + line), impl_->brush.Get());
+    impl_->target->FillRectangle(
+        D2D1::RectF(left, bottom - line, right, bottom),
+        impl_->brush.Get());
+    impl_->target->FillRectangle(
+        D2D1::RectF(left, top + line, left + line, bottom - line),
+        impl_->brush.Get());
+    impl_->target->FillRectangle(
+        D2D1::RectF(right - line, top + line, right, bottom - line),
+        impl_->brush.Get());
 }
 
 void D2DCanvas::stroke_rounded_rect(const Rect& rect, float radius, Color color,
                                     float width) {
     if (!impl_->brush) return;
+    // 直角边框直接走整像素路径；带圆角的 1px 边框用外/内圆角矩形做环，
+    // 直边落在整像素上，圆角只保留正常的抗锯齿。
+    if (radius <= 0.5f) {
+        stroke_rect(rect, color, width);
+        return;
+    }
     impl_->brush->SetColor(to_d2d(color));
-    impl_->target->DrawRoundedRectangle(
-        D2D1::RoundedRect(to_d2d(rect), radius, radius), impl_->brush.Get(),
-        width);
+
+    D2D1_MATRIX_3X2_F transform{};
+    impl_->target->GetTransform(&transform);
+    const bool translation_only =
+        std::abs(transform._11 - 1.0f) < 0.0001f &&
+        std::abs(transform._22 - 1.0f) < 0.0001f &&
+        std::abs(transform._12) < 0.0001f &&
+        std::abs(transform._21) < 0.0001f;
+    const int thickness =
+        std::max(1, static_cast<int>(std::lround(width * transform._11)));
+    if (!translation_only || thickness > 4) {
+        impl_->target->DrawRoundedRectangle(
+            D2D1::RoundedRect(to_d2d(rect), radius, radius),
+            impl_->brush.Get(), width);
+        return;
+    }
+
+    const float left =
+        std::round(rect.left + transform._31) - transform._31;
+    const float top = std::round(rect.top + transform._32) - transform._32;
+    const float right =
+        std::round(rect.right + transform._31) - transform._31;
+    const float bottom =
+        std::round(rect.bottom + transform._32) - transform._32;
+    const float line = static_cast<float>(thickness);
+    if (right - left <= line * 2.0f || bottom - top <= line * 2.0f) {
+        stroke_rect(rect, color, width);
+        return;
+    }
+
+    const float outer_radius =
+        std::min(radius, std::min(right - left, bottom - top) * 0.5f);
+    const float inner_radius = std::max(0.0f, outer_radius - line);
+    ComPtr<ID2D1RoundedRectangleGeometry> outer;
+    ComPtr<ID2D1RoundedRectangleGeometry> inner;
+    ComPtr<ID2D1PathGeometry> ring;
+    ComPtr<ID2D1GeometrySink> sink;
+    const bool created =
+        SUCCEEDED(impl_->factory->CreateRoundedRectangleGeometry(
+            D2D1::RoundedRect(D2D1::RectF(left, top, right, bottom),
+                              outer_radius, outer_radius),
+            outer.GetAddressOf())) &&
+        SUCCEEDED(impl_->factory->CreateRoundedRectangleGeometry(
+            D2D1::RoundedRect(
+                D2D1::RectF(left + line, top + line, right - line,
+                            bottom - line),
+                inner_radius, inner_radius),
+            inner.GetAddressOf())) &&
+        SUCCEEDED(impl_->factory->CreatePathGeometry(ring.GetAddressOf())) &&
+        SUCCEEDED(ring->Open(sink.GetAddressOf()));
+    if (!created) {
+        impl_->target->DrawRoundedRectangle(
+            D2D1::RoundedRect(to_d2d(rect), radius, radius),
+            impl_->brush.Get(), width);
+        return;
+    }
+    const HRESULT combined = outer->CombineWithGeometry(
+        inner.Get(), D2D1_COMBINE_MODE_EXCLUDE, nullptr, sink.Get());
+    const HRESULT closed = sink->Close();
+    if (FAILED(combined) || FAILED(closed)) {
+        impl_->target->DrawRoundedRectangle(
+            D2D1::RoundedRect(to_d2d(rect), radius, radius),
+            impl_->brush.Get(), width);
+        return;
+    }
+    impl_->target->FillGeometry(ring.Get(), impl_->brush.Get());
 }
 
 void D2DCanvas::draw_line(float x1, float y1, float x2, float y2, Color color,

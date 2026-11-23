@@ -6,7 +6,9 @@
 #include <flutter/method_channel.h>
 #include <flutter/standard_method_codec.h>
 
+#include <map>
 #include <memory>
+#include <vector>
 
 #include "win32_window.h"
 
@@ -34,6 +36,20 @@ class FlutterWindow : public Win32Window {
   // Channel used by Dart to set the caption colors (joenws/window).
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       window_channel_;
+
+  // 图片光标：Dart 送来同一 id 的多个 DPI 版本，窗口按当前 DPI 选一张。
+  struct CursorImage {
+    double scale = 1.0;
+    HCURSOR cursor = nullptr;
+  };
+  std::map<int, std::vector<CursorImage>> custom_cursors_;
+  int active_cursor_id_ = 0;
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
+      cursor_channel_;
+
+  HCURSOR CursorForScale(int id);
+  HCURSOR ActiveCursor();
+  void DestroyCustomCursors();
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

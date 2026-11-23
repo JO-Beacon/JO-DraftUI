@@ -1,10 +1,12 @@
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "jo_draftui/canvas.hpp"
 
@@ -93,7 +95,38 @@ inline constexpr KeyCode k_z = 'Z';
 }  // namespace keys
 
 /// 光标形状。宿主实现负责映射到自己平台的光标资源。
-enum class CursorShape { arrow, text, hand, resize_ns, resize_we, move };
+///
+/// `custom` 不指某个固定形状，而是“用 register_cursor() 注册过的一张图”，
+/// 具体是哪一张由 CursorRef::id 决定。
+enum class CursorShape { arrow, text, hand, resize_ns, resize_we, move, custom };
+
+/// 一次光标请求：内置形状，或一张注册过的图片光标。
+///
+/// 用 CursorRef::system() / CursorRef::image() 构造，不要手工填字段。
+struct CursorRef {
+    CursorShape shape = CursorShape::arrow;
+    /// 只在 shape == custom 时有意义；未注册时宿主回退成 arrow。
+    int id = 0;
+
+    static constexpr CursorRef system(CursorShape shape) {
+        return CursorRef{shape, 0};
+    }
+    static constexpr CursorRef image(int id) {
+        return CursorRef{CursorShape::custom, id};
+    }
+};
+
+/// 一张图片光标，以及它对应的缩放倍数。
+///
+/// scale 是“这张图按几倍画”的约定：1.0 表示 96 DPI 下的尺寸（光标通常是
+/// 32px）。宿主按窗口 DPI 选最接近的一张，不做运行时缩放。
+struct CursorImage {
+    std::filesystem::path image;
+    float scale = 1.0f;
+    /// 热点是**这张图**内的像素坐标。
+    float hotspot_x = 0.0f;
+    float hotspot_y = 0.0f;
+};
 
 /// 定时器模式：单次触发后自动注销；周期触发直到 kill_timer。
 enum class TimerMode { once, repeat };
@@ -124,7 +157,8 @@ public:
     using CharCallback = std::function<bool(wchar_t character)>;
     using ImeCallback = std::function<void(std::wstring_view text,
                                           bool committed)>;
-    using CursorCallback = std::function<CursorShape()>;
+    using CursorCallback = std::function<CursorRef()>;
+    using WarningCallback = std::function<void(std::wstring_view message)>;
     using TimerCallback = std::function<void()>;
 
     virtual ~WindowHost() = default;
@@ -154,6 +188,23 @@ public:
     virtual void set_char_callback(CharCallback callback) = 0;
     virtual void set_ime_callback(ImeCallback callback) = 0;
     virtual void set_cursor_callback(CursorCallback callback) = 0;
+
+    /// 注册一组同一光标的图片，按窗口 DPI 选最接近的一张。
+    ///
+    /// - 宿主拿当前窗口缩放和每张图的 scale 比，取差值最小的一张；平手取
+    ///   更大的那张。不做运行时缩放，所以缺哪个倍数就补哪个文件。
+    /// - hotspot 是**该图**内的像素坐标，不是逻辑坐标。
+    /// - 同一 id 再次注册会替换；id 0 保留，不能注册。
+    /// - 任一张图读不出来就整体失败并返回 false，不会留下半套。
+    /// - 不依赖窗口句柄，create() 前后都可调用。
+    virtual bool register_cursor(int id,
+                                 const std::vector<CursorImage>& images) = 0;
+
+    /// 非阻塞警告：例如光标 id 没注册、图片读不出来。
+    ///
+    /// 不设置时宿主写到平台的调试输出（Windows 是 OutputDebugString），
+    /// 不会弹窗、不阻塞事件循环。设置后由使用方决定怎么显示。
+    virtual void set_warning_callback(WarningCallback callback) = 0;
 
     /// 光标矩形（物理像素），用于定位输入法候选窗。
     virtual void set_ime_position(const Rect& caret) = 0;

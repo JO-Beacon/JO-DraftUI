@@ -1,6 +1,6 @@
 name: jo_draftui
 description: "JO-DraftUI：纸与线，一套为桌面工具而作的界面语言。"
-version: 0.1.1
+version: 0.1.0
 homepage: https://github.com/JO-Beacon
 
 environment:

@@ -29,6 +29,7 @@ inline constexpr float meta_letter_spacing = 0.4f;
 inline constexpr float code_height = 1.5f;
 
 inline constexpr Color dark_bg = Color::from_argb(0xFF0E0F12u);
+inline constexpr Color dark_bg2 = Color::from_argb(0xFF121418u);
 inline constexpr Color dark_surface = Color::from_argb(0xFF16181Du);
 inline constexpr Color dark_border = Color::from_argb(0xFF262A31u);
 inline constexpr Color dark_text = Color::from_argb(0xFFE6E3DCu);
@@ -37,6 +38,7 @@ inline constexpr Color dark_icon = Color::from_argb(0xFF8A8F98u);
 inline constexpr Color dark_accent = Color::from_argb(0xFF8AA0B8u);
 
 inline constexpr Color light_bg = Color::from_argb(0xFFF5F2ECu);
+inline constexpr Color light_bg2 = Color::from_argb(0xFFF8F6F1u);
 inline constexpr Color light_surface = Color::from_argb(0xFFFBFAF6u);
 inline constexpr Color light_border = Color::from_argb(0xFFE0DAD0u);
 inline constexpr Color light_text = Color::from_argb(0xFF1C1B19u);

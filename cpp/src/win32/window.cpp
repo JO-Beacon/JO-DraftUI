@@ -1,10 +1,18 @@
 #include "jo_draftui/win32/window.hpp"
 
 #include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <vector>
+
+#include <wincodec.h>
+#include <wrl/client.h>
 
 #include <windowsx.h>
 #include <dwmapi.h>
 #include <imm.h>
+
+#include "jo_draftui/win32/cursor_image.hpp"
 
 namespace jo::draftui::win32 {
 namespace {
@@ -24,8 +32,8 @@ COLORREF to_colorref(Color color) {
 #define DWMSBT_NONE 1
 #endif
 
-/// 平台无关的光标形状 -> Win32 系统光标。
-HCURSOR cursor_for(CursorShape shape) {
+/// 平台无关的系统光标形状 -> Win32 系统光标。custom 由注册表处理。
+HCURSOR system_cursor(CursorShape shape) {
     LPCWSTR id = IDC_ARROW;
     switch (shape) {
         case CursorShape::arrow:
@@ -46,13 +54,71 @@ HCURSOR cursor_for(CursorShape shape) {
         case CursorShape::move:
             id = IDC_SIZEALL;
             break;
+        case CursorShape::custom:
+            break;
     }
     return LoadCursorW(nullptr, id);
+}
+
+using Microsoft::WRL::ComPtr;
+
+/// 读 PNG（任何 WIC 能解的格式）并转成 Win32 光标。失败返回 nullptr。
+HCURSOR load_image_cursor(const std::filesystem::path& image, float hotspot_x,
+                          float hotspot_y) {
+    const HRESULT initialized =
+        CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    const bool uninitialize = SUCCEEDED(initialized);
+
+    HCURSOR cursor = nullptr;
+    {
+        ComPtr<IWICImagingFactory> factory;
+        ComPtr<IWICBitmapDecoder> decoder;
+        ComPtr<IWICBitmapFrameDecode> frame;
+        ComPtr<IWICFormatConverter> converter;
+        if (SUCCEEDED(CoCreateInstance(
+                CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
+                IID_PPV_ARGS(factory.GetAddressOf()))) &&
+            SUCCEEDED(factory->CreateDecoderFromFilename(
+                image.c_str(), nullptr, GENERIC_READ,
+                WICDecodeMetadataCacheOnLoad, decoder.GetAddressOf())) &&
+            SUCCEEDED(decoder->GetFrame(0, frame.GetAddressOf())) &&
+            SUCCEEDED(factory->CreateFormatConverter(
+                converter.GetAddressOf())) &&
+            SUCCEEDED(converter->Initialize(
+                frame.Get(), GUID_WICPixelFormat32bppBGRA,
+                WICBitmapDitherTypeNone, nullptr, 0.0,
+                WICBitmapPaletteTypeCustom))) {
+            UINT width = 0;
+            UINT height = 0;
+            if (SUCCEEDED(converter->GetSize(&width, &height)) && width > 0 &&
+                height > 0) {
+                std::vector<std::uint8_t> pixels(
+                    static_cast<std::size_t>(width) * height * 4);
+                if (SUCCEEDED(converter->CopyPixels(
+                        nullptr, width * 4,
+                        static_cast<UINT>(pixels.size()), pixels.data()))) {
+                    cursor = cursor_from_bgra(
+                        pixels.data(), static_cast<int>(width),
+                        static_cast<int>(height),
+                        static_cast<int>(std::lround(hotspot_x)),
+                        static_cast<int>(std::lround(hotspot_y)));
+                }
+            }
+        }
+    }
+    if (uninitialize) CoUninitialize();
+    return cursor;
 }
 }
 
 Window::Window() = default;
 Window::~Window() {
+    for (auto& entry : custom_cursors_) {
+        for (const LoadedCursor& image : entry.second) {
+            if (image.cursor != nullptr) DestroyCursor(image.cursor);
+        }
+    }
+    custom_cursors_.clear();
     if (window_ != nullptr) {
         SetWindowLongPtrW(window_, GWLP_USERDATA, 0);
         DestroyWindow(window_);
@@ -191,6 +257,95 @@ void Window::set_double_click_callback(DoubleClickCallback callback) {
 
 void Window::set_cursor_callback(CursorCallback callback) {
     cursor_callback_ = std::move(callback);
+}
+
+bool Window::register_cursor(int id,
+                             const std::vector<CursorImage>& images) {
+    if (id == 0) {
+        warn(L"光标 id 0 保留，不能注册");
+        return false;
+    }
+    if (images.empty()) {
+        warn(L"光标注册缺少图片");
+        return false;
+    }
+    std::vector<LoadedCursor> loaded;
+    loaded.reserve(images.size());
+    for (const CursorImage& image : images) {
+        if (image.scale <= 0.0f) {
+            for (const LoadedCursor& entry : loaded) {
+                if (entry.cursor != nullptr) DestroyCursor(entry.cursor);
+            }
+            warn(L"光标缩放倍数必须大于 0：" + image.image.wstring());
+            return false;
+        }
+        HCURSOR cursor =
+            load_image_cursor(image.image, image.hotspot_x, image.hotspot_y);
+        if (cursor == nullptr) {
+            for (const LoadedCursor& entry : loaded) {
+                if (entry.cursor != nullptr) DestroyCursor(entry.cursor);
+            }
+            warn(L"光标图读不出来：" + image.image.wstring());
+            return false;
+        }
+        loaded.push_back(LoadedCursor{image.scale, cursor});
+    }
+
+    auto it = custom_cursors_.find(id);
+    if (it != custom_cursors_.end()) {
+        for (const LoadedCursor& entry : it->second) {
+            if (entry.cursor != nullptr) DestroyCursor(entry.cursor);
+        }
+        it->second = std::move(loaded);
+    } else {
+        custom_cursors_.emplace(id, std::move(loaded));
+    }
+    warned_cursors_.erase(id);
+    return true;
+}
+
+void Window::set_warning_callback(WarningCallback callback) {
+    warning_callback_ = std::move(callback);
+}
+
+void Window::warn(std::wstring_view message) const {
+    if (warning_callback_) {
+        warning_callback_(message);
+        return;
+    }
+    const std::wstring text(message);
+    OutputDebugStringW(text.c_str());
+}
+
+HCURSOR Window::resolve_cursor(CursorRef ref) {
+    if (ref.shape != CursorShape::custom) {
+        return system_cursor(ref.shape);
+    }
+
+    const auto it = custom_cursors_.find(ref.id);
+    if (it == custom_cursors_.end() || it->second.empty()) {
+        if (warned_cursors_.insert(ref.id).second) {
+            warn(L"光标 id " + std::to_wstring(ref.id) +
+                 L" 未注册，已回退系统箭头");
+        }
+        return LoadCursorW(nullptr, IDC_ARROW);
+    }
+
+    // 按窗口当前缩放挑最接近的一张；平手取更大的，宁可略大也不要糊。
+    const float scale = window_ != nullptr ? dpi_scale(window_) : 1.0f;
+    const LoadedCursor* best = &it->second.front();
+    float best_distance = std::abs(best->scale - scale);
+    for (const LoadedCursor& entry : it->second) {
+        const float distance = std::abs(entry.scale - scale);
+        if (distance < best_distance - 0.001f ||
+            (std::abs(distance - best_distance) <= 0.001f &&
+             entry.scale > best->scale)) {
+            best = &entry;
+            best_distance = distance;
+        }
+    }
+    return best->cursor != nullptr ? best->cursor
+                                   : LoadCursorW(nullptr, IDC_ARROW);
 }
 
 void Window::set_ime_callback(ImeCallback callback) {
@@ -356,9 +511,9 @@ LRESULT Window::handle_message(HWND window, UINT message, WPARAM wparam,
             const auto id = static_cast<std::uint32_t>(wparam);
             const auto it = timers_.find(id);
             if (it != timers_.end()) {
-                // 单次定时器：先注销再回调，回调里可以安全地重新挂载。
+                // 复制回调：回调里可能调用 kill_timer，不能握着 map 里的引用执行。
                 const TimerMode mode = it->second.mode;
-                TimerCallback callback = std::move(it->second.callback);
+                TimerCallback callback = it->second.callback;
                 if (mode == TimerMode::once) {
                     timers_.erase(it);
                     KillTimer(window, static_cast<UINT_PTR>(id));
@@ -387,7 +542,7 @@ LRESULT Window::handle_message(HWND window, UINT message, WPARAM wparam,
             break;
         case WM_SETCURSOR:
             if (LOWORD(lparam) == HTCLIENT && cursor_callback_) {
-                SetCursor(cursor_for(cursor_callback_()));
+                SetCursor(resolve_cursor(cursor_callback_()));
                 return TRUE;
             }
             break;

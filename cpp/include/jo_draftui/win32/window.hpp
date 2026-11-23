@@ -3,8 +3,10 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include <windows.h>
 
@@ -26,6 +28,7 @@ public:
     using WheelCallback = WindowHost::WheelCallback;
     using DoubleClickCallback = WindowHost::DoubleClickCallback;
     using CursorCallback = WindowHost::CursorCallback;
+    using WarningCallback = WindowHost::WarningCallback;
     using ImeCallback = WindowHost::ImeCallback;
     using TimerCallback = WindowHost::TimerCallback;
 
@@ -59,6 +62,9 @@ public:
     void set_right_button_callback(MouseButtonCallback callback) override;
     void set_double_click_callback(DoubleClickCallback callback) override;
     void set_cursor_callback(CursorCallback callback) override;
+    bool register_cursor(int id,
+                         const std::vector<CursorImage>& images) override;
+    void set_warning_callback(WarningCallback callback) override;
     void set_ime_callback(ImeCallback callback) override;
     void set_ime_position(const Rect& caret) override;
     void set_timer(std::uint32_t id, std::uint32_t delay_ms,
@@ -75,6 +81,8 @@ private:
     void paint(HWND window);
     void ensure_canvas(HWND window, UINT width, UINT height);
     float dpi_scale(HWND window) const;
+    HCURSOR resolve_cursor(CursorRef ref);
+    void warn(std::wstring_view message) const;
 
     HWND window_ = nullptr;
     std::unique_ptr<Canvas> canvas_;
@@ -92,6 +100,15 @@ private:
     MouseButtonCallback right_button_callback_;
     DoubleClickCallback double_click_callback_;
     CursorCallback cursor_callback_;
+    /// 图片光标：每个 id 一组按 scale 排好的句柄，由本类创建和销毁。
+    struct LoadedCursor {
+        float scale = 1.0f;
+        HCURSOR cursor = nullptr;
+    };
+    std::map<int, std::vector<LoadedCursor>> custom_cursors_;
+    /// 未注册 id 只警告一次，避免 WM_SETCURSOR 每帧刷屏。
+    std::set<int> warned_cursors_;
+    WarningCallback warning_callback_;
     ImeCallback ime_callback_;
     struct TimerEntry {
         TimerMode mode = TimerMode::once;

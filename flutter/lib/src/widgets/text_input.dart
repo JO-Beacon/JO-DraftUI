@@ -325,6 +325,9 @@ class JoTextInput extends StatefulWidget {
     this.height = 30,
     this.inputFormatters,
     this.keyboardType,
+    this.obscureText = false,
+    this.enabled = true,
+    this.error = false,
   });
 
   final TextEditingController? controller;
@@ -335,6 +338,15 @@ class JoTextInput extends StatefulWidget {
   final double height;
   final List<TextInputFormatter>? inputFormatters;
   final TextInputType? keyboardType;
+
+  /// 密码输入：显示为圆点。
+  final bool obscureText;
+
+  /// 禁用：输入框变浅、不可聚焦。
+  final bool enabled;
+
+  /// 错误：边框和文字用警示色。
+  final bool error;
 
   @override
   State<JoTextInput> createState() => _JoTextInputState();
@@ -354,12 +366,15 @@ class _JoTextInputState extends State<JoTextInput> {
       _controller = TextEditingController(text: widget.initial ?? '');
       _ownController = true;
     }
+    _focus.canRequestFocus = widget.enabled;
     _focus.addListener(() => setState(() {}));
   }
 
   @override
   void didUpdateWidget(covariant JoTextInput oldWidget) {
     super.didUpdateWidget(oldWidget);
+    _focus.canRequestFocus = widget.enabled;
+    if (!widget.enabled && _focus.hasFocus) _focus.unfocus();
     if (_ownController &&
         widget.initial != oldWidget.initial &&
         !_focus.hasFocus &&
@@ -378,27 +393,43 @@ class _JoTextInputState extends State<JoTextInput> {
   @override
   Widget build(BuildContext context) {
     final p = JoTheme.of(context);
-    final bool focused = _focus.hasFocus;
+    final bool focused = widget.enabled && _focus.hasFocus;
+    const Color danger = Color(0xFFC42B1C);
+    final Color border = !widget.enabled
+        ? p.border
+        : (widget.error ? danger : (focused ? p.accent : p.border));
+    final Color textColor = !widget.enabled
+        ? p.secondary.withValues(alpha: 0.5)
+        : (widget.error ? danger : p.text);
     return Container(
       height: widget.height,
       padding: const EdgeInsets.symmetric(horizontal: JoSpace.s3),
       alignment: Alignment.centerLeft,
       decoration: BoxDecoration(
-        color: p.surface,
-        border: JoShape.border(focused ? p.accent : p.border),
+        color: widget.enabled ? p.bg : p.surface,
+        border: JoShape.border(border),
         borderRadius: JoShape.br,
       ),
-      child: JoTextField(
-        controller: _controller,
-        focusNode: _focus,
-        style: JoTheme.ui(context).copyWith(fontSize: 13, color: p.text),
-        hint: widget.placeholder,
-        hintStyle: JoTheme.ui(context)
-            .copyWith(fontSize: 13, color: p.secondary),
-        onChanged: widget.onChanged,
-        onSubmitted: widget.onSubmitted,
-        inputFormatters: widget.inputFormatters,
-        verticalPadding: 0,
+      child: IgnorePointer(
+        ignoring: !widget.enabled,
+        child: JoTextField(
+          controller: _controller,
+          focusNode: _focus,
+          style: JoTheme.ui(context).copyWith(fontSize: 13, color: textColor),
+          hint: widget.placeholder,
+          hintStyle: JoTheme.ui(context).copyWith(
+            fontSize: 13,
+            color: widget.enabled
+                ? p.secondary
+                : p.secondary.withValues(alpha: 0.5),
+          ),
+          obscureText: widget.obscureText,
+          maxLines: widget.obscureText ? 1 : null,
+          onChanged: widget.onChanged,
+          onSubmitted: widget.onSubmitted,
+          inputFormatters: widget.inputFormatters,
+          verticalPadding: 0,
+        ),
       ),
     );
   }

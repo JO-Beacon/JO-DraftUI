@@ -1,4 +1,4 @@
-add_executable(jo_draftui_example WIN32 main.cpp resources.rc)
+add_executable(jo_draftui_example WIN32 main.cpp)
 target_link_libraries(jo_draftui_example PRIVATE jo_draftui)
 
 target_compile_definitions(jo_draftui_example PRIVATE UNICODE _UNICODE NOMINMAX)

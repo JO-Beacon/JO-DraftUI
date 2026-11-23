@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 
+import '../icons.dart';
 import '../tokens.dart';
 import 'popup.dart';
 import 'tap.dart';
@@ -112,9 +113,9 @@ class _JoDropdownState<T> extends State<JoDropdown<T>> {
                 ),
               ),
               const SizedBox(width: JoSpace.s2),
-              CustomPaint(
-                size: const Size(7, 4),
-                painter: _CaretPainter(open ? p.accent : p.secondary),
+              SizedBox(
+                width: 14,
+                child: Icon(JoIcons.arrowDown, size: 12, color: p.secondary),
               ),
             ],
           ),
@@ -122,25 +123,4 @@ class _JoDropdownState<T> extends State<JoDropdown<T>> {
       },
     );
   }
-}
-
-class _CaretPainter extends CustomPainter {
-  _CaretPainter(this.color);
-
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final Paint paint = Paint()..color = color;
-    final Path path = Path()
-      ..moveTo(0, 0)
-      ..lineTo(size.width, 0)
-      ..lineTo(size.width / 2, size.height)
-      ..close();
-    canvas.drawPath(path, paint);
-  }
-
-  @override
-  bool shouldRepaint(covariant _CaretPainter oldDelegate) =>
-      oldDelegate.color != color;
 }

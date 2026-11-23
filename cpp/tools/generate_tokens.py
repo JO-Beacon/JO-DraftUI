@@ -64,7 +64,8 @@ def main() -> None:
 
     for mode in ("dark", "light"):
         p = palette[mode]
-        for key in ("bg", "surface", "border", "text", "secondary", "icon", "accent"):
+        for key in ("bg", "bg2", "surface", "border", "text", "secondary",
+                    "icon", "accent"):
             value = p[key]
             lines.append(
                 f"inline constexpr Color {mode}_{key} = "

@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 class JoPalette {
   const JoPalette({
     required this.bg,
+    required this.bg2,
     required this.surface,
     required this.border,
     required this.text,
@@ -16,6 +17,10 @@ class JoPalette {
   });
 
   final Color bg;
+
+  /// bg 与 surface 之间的一档，给需要“比 bg 亮、比 surface 暗”的底。
+  final Color bg2;
+
   final Color surface;
   final Color border;
   final Color text;
@@ -30,6 +35,7 @@ class JoPalette {
   /// 暗 · 机器
   static const JoPalette dark = JoPalette(
     bg: Color(0xFF0E0F12),
+    bg2: Color(0xFF121418),
     surface: Color(0xFF16181D),
     border: Color(0xFF262A31),
     text: Color(0xFFE6E3DC),
@@ -42,6 +48,7 @@ class JoPalette {
   /// 明 · 纸
   static const JoPalette light = JoPalette(
     bg: Color(0xFFF5F2EC),
+    bg2: Color(0xFFF8F6F1),
     surface: Color(0xFFFBFAF6),
     border: Color(0xFFE0DAD0),
     text: Color(0xFF1C1B19),
@@ -58,6 +65,7 @@ class JoPalette {
     if (t >= 1) return b;
     return JoPalette(
       bg: Color.lerp(a.bg, b.bg, t)!,
+      bg2: Color.lerp(a.bg2, b.bg2, t)!,
       surface: Color.lerp(a.surface, b.surface, t)!,
       border: Color.lerp(a.border, b.border, t)!,
       text: Color.lerp(a.text, b.text, t)!,

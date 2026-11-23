@@ -58,6 +58,7 @@ void main() {
   test('调色板', () {
     void compare(JoPalette palette, Map<String, dynamic> p) {
       expect(palette.bg, hex(p['bg']));
+      expect(palette.bg2, hex(p['bg2']));
       expect(palette.surface, hex(p['surface']));
       expect(palette.border, hex(p['border']));
       expect(palette.text, hex(p['text']));

@@ -81,7 +81,7 @@ void paint_list_row(Canvas& canvas, const Rect& rect, std::wstring_view title,
                     std::wstring_view subtitle, const Theme& theme,
                     const Interaction& state, bool selected) {
     if (selected) {
-        canvas.fill_rect(rect, theme.palette.surface);
+        canvas.fill_rect(rect, theme.palette.bg);
         canvas.fill_rect(Rect{rect.left, rect.top, rect.left + theme.px(2.0f),
                               rect.bottom},
                          theme.palette.accent);

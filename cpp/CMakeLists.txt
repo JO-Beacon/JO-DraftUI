@@ -35,8 +35,11 @@ target_link_libraries(jo_draftui PUBLIC
     d2d1
     dwrite
     dwmapi
+    gdi32
     imm32
+    ole32
     user32
+    windowscodecs
 )
 
 if (MSVC)

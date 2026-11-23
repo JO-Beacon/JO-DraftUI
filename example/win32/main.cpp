@@ -1,5 +1,3 @@
-#include "resource.h"
-
 #include <windows.h>
 
 #include <algorithm>
@@ -13,6 +11,7 @@
 #include "jo_draftui/controls/basic.hpp"
 #include "jo_draftui/controls/behavior.hpp"
 #include "jo_draftui/controls/kit.hpp"
+#include "jo_draftui/controls/markdown.hpp"
 #include "jo_draftui/theme.hpp"
 #include "jo_draftui/win32/window.hpp"
 
@@ -21,7 +20,9 @@ namespace {
 using jo::draftui::ButtonStyle;
 using jo::draftui::Canvas;
 using jo::draftui::Color;
-using jo::draftui::D2DCanvas;
+using jo::draftui::CursorImage;
+using jo::draftui::CursorRef;
+using jo::draftui::CursorShape;
 using jo::draftui::FontFamily;
 using jo::draftui::FontWeight;
 using jo::draftui::Interaction;
@@ -40,7 +41,13 @@ using jo::draftui::TextMenuState;
 using jo::draftui::TextStyle;
 using jo::draftui::Theme;
 
-enum class HitKind { nav, button, icon, segment, toggle, dropdown, list, category, card_action, task_cancel, theme };
+enum class HitKind { menu, menu_row, nav, button, icon, segment, toggle, dropdown, list, category, card_action, task_cancel, theme, key_field };
+
+struct MenuEntry {
+    std::wstring label;
+    int action = 0;  // 0 = 不可用
+    bool divider = false;
+};
 
 struct HitTarget {
     Rect rect{};
@@ -77,6 +84,12 @@ struct GalleryState {
     int context_hover = -1;
     std::vector<PopupItem> context_items;
     PopupLayout context_layout{};
+    int menu_open = -1;
+    int menu_hover = -1;
+    int menu_row_hover = -1;
+    std::array<Rect, 3> menu_rects{};
+    Rect menu_panel{};
+    std::vector<Rect> menu_row_rects;
     Rect window_scroll_track{};
     Rect window_scroll_thumb{};
     AutoscrollState autoscroll;
@@ -112,6 +125,9 @@ struct GalleryState {
     Rect task_cancel_rect{};
     std::vector<Rect> card_action_rects;
     std::wstring status = L"就绪";
+    std::wstring key_spec = L"Ctrl+E";
+    bool key_capturing = false;
+    Rect key_field_rect{};
     float scale = 1.0f;
 
     TextInputState& active_input() {
@@ -129,6 +145,7 @@ float s(float logical, float scale) { return logical * scale; }
 Palette blend_palette(const Palette& from, const Palette& to, float t) {
     Palette result;
     result.bg = lerp(from.bg, to.bg, t);
+    result.bg2 = lerp(from.bg2, to.bg2, t);
     result.surface = lerp(from.surface, to.surface, t);
     result.border = lerp(from.border, to.border, t);
     result.text = lerp(from.text, to.text, t);
@@ -178,6 +195,76 @@ void separator(Canvas& canvas, float x1, float y, float x2,
 
 Color jol_hover_color() { return Color::from_argb(0xFF1C1F25u); }
 
+/// 中键平移光标的四个 DPI 版本。热点在图片中心，按倍数换算。
+std::vector<CursorImage> pan_cursor_images(const wchar_t* stem) {
+    struct Variant {
+        const wchar_t* suffix;
+        float scale;
+    };
+    constexpr Variant variants[] = {
+        {L"@1x.png", 1.0f},   {L"@1.25x.png", 1.25f},
+        {L"@1.5x.png", 1.5f}, {L"@2x.png", 2.0f},
+    };
+    std::vector<CursorImage> images;
+    images.reserve(sizeof(variants) / sizeof(variants[0]));
+    for (const Variant& variant : variants) {
+        std::wstring path = L"example/assets/cursors/";
+        path += stem;
+        path += variant.suffix;
+        images.push_back(CursorImage{path, variant.scale,
+                                     16.0f * variant.scale,
+                                     16.0f * variant.scale});
+    }
+    return images;
+}
+
+/// Win32 虚拟键 -> 快捷键写法里用的名字。
+std::wstring key_name(int key) {
+    if (key >= 'A' && key <= 'Z') {
+        return std::wstring(1, static_cast<wchar_t>(key));
+    }
+    if (key >= '0' && key <= '9') {
+        return std::wstring(1, static_cast<wchar_t>(key));
+    }
+    if (key >= VK_F1 && key <= VK_F12) {
+        return L"F" + std::to_wstring(key - VK_F1 + 1);
+    }
+    switch (key) {
+        case VK_LEFT: return L"Left";
+        case VK_RIGHT: return L"Right";
+        case VK_UP: return L"Up";
+        case VK_DOWN: return L"Down";
+        case VK_RETURN: return L"Enter";
+        case VK_SPACE: return L"Space";
+        case VK_TAB: return L"Tab";
+        case VK_BACK: return L"Backspace";
+        case VK_DELETE: return L"Delete";
+        case VK_HOME: return L"Home";
+        case VK_END: return L"End";
+        case VK_PRIOR: return L"PageUp";
+        case VK_NEXT: return L"PageDown";
+        case VK_INSERT: return L"Insert";
+        default: return std::wstring();
+    }
+}
+
+void key_field(Canvas& canvas, const Rect& area, std::wstring_view spec,
+               bool capturing, const Theme& theme) {
+    canvas.fill_rect(area, theme.palette.surface);
+    canvas.stroke_rect(area, capturing ? theme.palette.accent
+                                       : theme.palette.border);
+    const std::wstring value =
+        capturing ? L"按组合键……"
+                  : (spec.empty() ? L"未设置" : std::wstring(spec));
+    text(canvas,
+         Rect{area.left + theme.px(12.0f), area.top,
+              area.right - theme.px(8.0f), area.bottom},
+         value, theme.px(13.0f),
+         capturing ? theme.palette.accent
+                   : (spec.empty() ? theme.palette.secondary
+                                   : theme.palette.text));
+}
+
 void jol_button(Canvas& canvas, const Rect& area, std::wstring_view label,
                 const Theme& theme, bool primary, bool enabled, bool hover) {
     if (hover && enabled) canvas.fill_rect(area, jol_hover_color());
@@ -193,7 +280,7 @@ void jol_nav_row(Canvas& canvas, const Rect& area, std::wstring_view label,
                  wchar_t glyph_code, const Theme& theme, bool selected,
                  bool hover) {
     if (selected) {
-        canvas.fill_rect(area, theme.palette.surface);
+        canvas.fill_rect(area, theme.palette.bg);
         canvas.fill_rect(
             Rect{area.left, area.top, area.left + theme.px(2.0f), area.bottom},
             theme.palette.accent);
@@ -218,7 +305,7 @@ void jol_list_row(Canvas& canvas, const Rect& area, std::wstring_view title,
                   std::wstring_view subtitle, const Theme& theme,
                   bool selected, bool hover, bool enabled = true) {
     if (selected) {
-        canvas.fill_rect(area, theme.palette.surface);
+        canvas.fill_rect(area, theme.palette.bg);
         canvas.fill_rect(
             Rect{area.left, area.top, area.left + theme.px(2.0f), area.bottom},
             theme.palette.accent);
@@ -247,7 +334,7 @@ void jol_list_row(Canvas& canvas, const Rect& area, std::wstring_view title,
 void jol_category_row(Canvas& canvas, const Rect& area,
                       std::wstring_view label, const Theme& theme,
                       bool selected, bool hover) {
-    if (selected) canvas.fill_rect(area, theme.palette.surface);
+    if (selected) canvas.fill_rect(area, theme.palette.bg);
     else if (hover) canvas.fill_rect(area, jol_hover_color());
     canvas.fill_rect(
         Rect{area.left, area.top, area.left + theme.px(1.0f), area.bottom},
@@ -343,6 +430,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             L"基元", L"按钮", L"选择", L"输入", L"容器", L"反馈"};
         const std::array<std::wstring, 3> menu_items = {L"文件", L"编辑",
                                                         L"帮助"};
+        // 与 Flutter 展厅同一套菜单内容；action 0 表示不可用。
+        const std::array<std::vector<MenuEntry>, 3> menus = {{
+            {{L"打开世界…", 1}, {L"保存", 2}, {L"", 0, true}, {L"退出", 0}},
+            {{L"撤销", 0}, {L"重做", 0}},
+            {{L"关于", 3}},
+        }};
 
         auto left_width = [&] { return s(state.side_width, state.scale); };
         auto menu_height = [&] { return s(30.0f, state.scale); };
@@ -389,7 +482,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                 Rect{caret_x, box.top, caret_x + 1.0f, box.bottom});
         };
 
-        window.set_canvas_init_callback([](D2DCanvas& canvas) {
+        window.set_canvas_init_callback([](Canvas& canvas) {
             canvas.add_font_file(L"flutter/assets/fonts/NotoSansSC-VF.ttf",
                                  FontFamily::sans);
             canvas.add_font_file(L"flutter/assets/fonts/NotoSerifSC-VF.ttf",
@@ -465,6 +558,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             state.hover_toggle = -1;
             state.hover_button = -1;
             state.hover_icon = -1;
+            state.menu_hover = -1;
+            state.menu_row_hover = -1;
             const float hit_y = y + state.content_scroll;
             for (const auto& hit : state.hits) {
                 const bool inside =
@@ -472,6 +567,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                                 : hit.rect.contains(x, y);
                 if (!inside) continue;
                 switch (hit.kind) {
+                    case HitKind::menu:
+                        state.menu_hover = hit.index;
+                        break;
+                    case HitKind::menu_row:
+                        state.menu_row_hover = hit.index;
+                        break;
                     case HitKind::nav:
                         state.hover_nav = hit.index;
                         break;
@@ -503,6 +604,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                         break;
                 }
             }
+            // 菜单展开时，滑到别的标题上就跟着换，和 Flutter 版一致。
+            if (state.menu_open >= 0 && state.menu_hover >= 0 &&
+                state.menu_hover != state.menu_open) {
+                state.menu_open = state.menu_hover;
+                state.menu_row_hover = -1;
+            }
             window.invalidate();
         });
         window.set_mouse_leave_callback([&] {
@@ -515,10 +622,57 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             state.hover_icon = -1;
             state.hover_card_action = -1;
             state.hover_task_cancel = -1;
+            state.menu_hover = -1;
+            state.menu_row_hover = -1;
             state.window_scroll_hover = false;
             window.invalidate();
         });
         window.set_key_callback([&](UINT key) {
+            if (state.key_capturing) {
+                if (key == VK_ESCAPE) {
+                    state.key_spec.clear();
+                    state.key_capturing = false;
+                    window.invalidate();
+                    return true;
+                }
+                if (key == VK_SHIFT || key == VK_CONTROL || key == VK_MENU ||
+                    key == VK_LWIN || key == VK_RWIN) {
+                    return true;
+                }
+                const std::wstring name = key_name(static_cast<int>(key));
+                if (!name.empty()) {
+                    std::wstring spec;
+                    if ((GetKeyState(VK_CONTROL) & 0x8000) != 0) {
+                        spec += L"Ctrl+";
+                    }
+                    if ((GetKeyState(VK_SHIFT) & 0x8000) != 0) {
+                        spec += L"Shift+";
+                    }
+                    if ((GetKeyState(VK_MENU) & 0x8000) != 0) {
+                        spec += L"Alt+";
+                    }
+                    state.key_spec = spec + name;
+                    state.key_capturing = false;
+                    state.status = L"快捷键已设置";
+                    window.invalidate();
+                }
+                return true;
+            }
+            if (state.menu_open >= 0 && key == VK_ESCAPE) {
+                state.menu_open = -1;
+                state.menu_row_hover = -1;
+                window.invalidate();
+                return true;
+            }
+            if (state.menu_open >= 0 &&
+                (key == VK_LEFT || key == VK_RIGHT)) {
+                const int count = static_cast<int>(menu_items.size());
+                const int delta = key == VK_LEFT ? -1 : 1;
+                state.menu_open = (state.menu_open + delta + count) % count;
+                state.menu_row_hover = -1;
+                window.invalidate();
+                return true;
+            }
             if (state.context_open && key == VK_ESCAPE) {
                 state.context_open = false;
                 state.context_hover = -1;
@@ -574,6 +728,13 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         });
         window.set_mouse_button_callback([&](float x, float y, bool down) {
             if (down) {
+                // 菜单开着时，按下不穿透；动作统一在抬起时处理。
+                if (state.menu_open >= 0) return;
+                if (state.key_capturing &&
+                    !state.key_field_rect.contains(
+                        x, y + state.content_scroll)) {
+                    state.key_capturing = false;
+                }
                 if (state.context_open) return;
                 if (state.autoscroll.active) {
                     autoscroll_stop(state.autoscroll);
@@ -647,6 +808,41 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                 }
                 return;
             }
+            if (state.menu_open >= 0) {
+                const HitTarget* menu_hit = nullptr;
+                const HitTarget* row_hit = nullptr;
+                for (const HitTarget& hit : state.hits) {
+                    if (!hit.rect.contains(x, y)) continue;
+                    if (hit.kind == HitKind::menu) menu_hit = &hit;
+                    if (hit.kind == HitKind::menu_row) row_hit = &hit;
+                }
+                if (menu_hit != nullptr) {
+                    state.menu_open = state.menu_open == menu_hit->index
+                                          ? -1
+                                          : menu_hit->index;
+                    state.menu_row_hover = -1;
+                } else if (row_hit != nullptr &&
+                           row_hit->index <
+                               static_cast<int>(menus[state.menu_open].size())) {
+                    const MenuEntry& row =
+                        menus[state.menu_open][row_hit->index];
+                    if (row.action == 1) {
+                        state.status = L"打开世界";
+                        state.menu_open = -1;
+                    } else if (row.action == 2) {
+                        state.status = L"已保存";
+                        state.menu_open = -1;
+                    } else if (row.action == 3) {
+                        state.status = L"JO-DraftUI 0.1.0";
+                        state.menu_open = -1;
+                    }
+                } else if (!state.menu_panel.contains(x, y)) {
+                    state.menu_open = -1;
+                    state.menu_row_hover = -1;
+                }
+                window.invalidate();
+                return;
+            }
             if (state.context_open) {
                 const int index = popup_at(state.context_layout, x, y);
                 if (index >= 0 &&
@@ -711,6 +907,17 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                                 : hit.rect.contains(x, y);
                 if (!inside) continue;
                 switch (hit.kind) {
+                    case HitKind::menu:
+                        state.menu_open = hit.index;
+                        state.menu_row_hover = -1;
+                        state.context_open = false;
+                        break;
+                    case HitKind::key_field:
+                        state.key_capturing = true;
+                        state.input_state.focused = false;
+                        state.field_input_state.focused = false;
+                        state.status = L"快捷键：按下组合键";
+                        break;
                     case HitKind::nav:
                         state.selected = hit.index;
                         state.status = L"选中：" + items[hit.index];
@@ -758,13 +965,13 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                             const Palette p = blend_palette(
                                 state.theme_from, state.theme_to, eased);
                             window.set_titlebar_theme(
-                                state.dark_theme, p.bg, p.border, p.text);
+                                state.dark_theme, p.surface, p.border, p.text);
                             if (state.theme_progress >= 1.0f) {
                                 state.theme_animating = false;
                                 window.kill_timer(2);
                             }
                             window.invalidate();
-                        });
+                        }, jo::draftui::TimerMode::repeat);
                         break;
                     case HitKind::dropdown:
                         state.dropdown_index = (state.dropdown_index + 1) % 2;
@@ -798,23 +1005,15 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             window.invalidate();
         });
 
-        window.set_cursor_callback([&]() -> HCURSOR {
+        window.set_cursor_callback([&]() -> CursorRef {
             if (state.autoscroll.active) {
-                int resource = IDC_PAN_MIDDLE_VERTICAL;
-            if (state.autoscroll.velocity > 0.0f) {
-                resource = IDC_PAN_SOUTH;
-            } else if (state.autoscroll.velocity < 0.0f) {
-                resource = IDC_PAN_NORTH;
-            }
-            HCURSOR cursor = LoadCursorW(GetModuleHandleW(nullptr),
-                                         MAKEINTRESOURCEW(resource));
-                if (cursor == nullptr) {
-                    cursor = LoadCursorW(nullptr,
-                                         state.autoscroll.velocity == 0.0f
-                                             ? IDC_SIZEALL
-                                             : IDC_SIZENS);
+                if (state.autoscroll.velocity > 0.0f) {
+                    return CursorRef::image(3);
                 }
-                return cursor;
+                if (state.autoscroll.velocity < 0.0f) {
+                    return CursorRef::image(2);
+                }
+                return CursorRef::image(1);
             }
             POINT point{};
             GetCursorPos(&point);
@@ -825,13 +1024,13 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                  state.dialog_input_box.contains(px, py)) ||
                 state.input_box.contains(px, py + state.content_scroll) ||
                 state.field_input_box.contains(px, py + state.content_scroll)) {
-                return LoadCursorW(nullptr, IDC_IBEAM);
+                return CursorRef::system(CursorShape::text);
             }
             if (px >= left_width() &&
                 px < left_width() + s(10.0f, state.scale)) {
-                return LoadCursorW(nullptr, IDC_SIZEWE);
+                return CursorRef::system(CursorShape::resize_we);
             }
-            return LoadCursorW(nullptr, IDC_ARROW);
+            return CursorRef::system(CursorShape::arrow);
         });
         window.set_middle_button_callback([&](float x, float y, bool down) {
             if (!down) {
@@ -870,7 +1069,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                         0.0f, state.content_max);
                     window.invalidate();
                 }
-            });
+            }, jo::draftui::TimerMode::repeat);
             window.invalidate();
         });
 
@@ -968,22 +1167,36 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             }
             state.current_palette = palette;
             Theme theme = Theme{}.with_scale(scale).with_palette(palette);
-            canvas.clear(theme.palette.bg);
+            canvas.clear(theme.palette.bg2);
 
             // Top menu bar.
             canvas.fill_rect(Rect{0.0f, 0.0f, client.width(), menu_height()},
-                             theme.palette.bg);
+                             theme.palette.surface);
             separator(canvas, 0.0f, menu_height() - theme.px(1.0f),
                       client.width(), theme);
             float menu_x = s(8.0f, scale);
-            for (const auto& menu : menu_items) {
-                const Rect menu_rect{menu_x, 0.0f,
-                                     menu_x + s(48.0f, scale),
+            TextStyle menu_style;
+            menu_style.family = FontFamily::sans;
+            menu_style.size = s(13.0f, scale);
+            for (int i = 0; i < static_cast<int>(menu_items.size()); ++i) {
+                const float width =
+                    canvas.measure_text(menu_items[i], menu_style) +
+                    s(24.0f, scale);
+                const Rect menu_rect{menu_x, 0.0f, menu_x + width,
                                      menu_height()};
-                text(canvas, menu_rect, menu, s(13.0f, scale),
-                     theme.palette.secondary, FontWeight::normal,
-                     TextAlign::center, true);
-                menu_x += s(48.0f, scale);
+                state.menu_rects[i] = menu_rect;
+                const bool open = state.menu_open == i;
+                const bool lit = open || state.menu_hover == i;
+                if (lit) {
+                    canvas.fill_rect(
+                        menu_rect,
+                        theme.palette.text.with_alpha(open ? 0.12f : 0.09f));
+                }
+                text(canvas, menu_rect, menu_items[i], s(13.0f, scale),
+                     lit ? theme.palette.text : theme.palette.secondary,
+                     FontWeight::normal, TextAlign::center, true);
+                add_hit(menu_rect, HitKind::menu, i, false);
+                menu_x += width;
             }
 
             // Left rail.
@@ -992,8 +1205,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             canvas.fill_rect(Rect{0.0f, menu_height(), left_width(),
                                   left_bottom},
                              theme.palette.surface);
-            separator(canvas, left_width() - theme.px(1.0f), menu_height(),
-                      left_width(), theme);
+            // 侧栏右边框：和 Flutter 的 _left 容器右边框一致，
+            // 选中行填到边框内侧，不会把这条线盖掉。
+            canvas.fill_rect(
+                Rect{left_width() - theme.px(1.0f), menu_height(),
+                     left_width(), left_bottom},
+                theme.palette.border);
             const Rect dropdown_rect{s(12.0f, scale),
                                      menu_height() + s(12.0f, scale),
                                      left_width() - s(12.0f, scale),
@@ -1132,7 +1349,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             text(canvas, Rect{x, y, right, y + s(20.0f, scale)}, L"选择",
                  s(12.0f, scale), theme.palette.secondary);
             y += s(24.0f, scale);
-            panel(canvas, Rect{x, y, right, y + s(102.0f, scale)}, theme);
+            panel(canvas, Rect{x, y, right, y + s(162.0f, scale)}, theme);
             text(canvas, Rect{x + s(16.0f, scale), y + s(9.0f, scale),
                               x + s(140.0f, scale), y + s(27.0f, scale)},
                  L"分段", s(14.0f, scale), theme.palette.text);
@@ -1165,7 +1382,19 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             segment(canvas, toggle, state.toggle ? L"启用" : L"禁用", theme,
                     state.toggle, state.hover_toggle == 0);
             add_hit(toggle, HitKind::toggle, 0, true);
-            y += s(114.0f, scale);
+            separator(canvas, x, y + s(102.0f, scale), right, theme);
+            text(canvas, Rect{x + s(16.0f, scale), y + s(111.0f, scale),
+                              x + s(200.0f, scale), y + s(131.0f, scale)},
+                 L"下拉", s(14.0f, scale), theme.palette.text);
+            const Rect select_dropdown_rect{right - s(216.0f, scale),
+                                            y + s(111.0f, scale),
+                                            right - s(16.0f, scale),
+                                            y + s(141.0f, scale)};
+            paint_dropdown(canvas, select_dropdown_rect,
+                           state.dropdown_index == 0 ? L"示例一" : L"示例二",
+                           theme);
+            add_hit(select_dropdown_rect, HitKind::dropdown, 0, true);
+            y += s(174.0f, scale);
 
             // List rows section.
             text(canvas, Rect{x, y, right, y + s(20.0f, scale)},
@@ -1174,11 +1403,13 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             panel(canvas, Rect{x, y, right, y + s(116.0f, scale)}, theme);
             const std::array<std::wstring, 3> list_labels = {
                 L"示例项一", L"示例项二", L"不可用"};
-            float list_y = y;
+            float list_y = y + s(1.0f, scale);
             for (int i = 0; i < 3; ++i) {
                 const float row_height = i < 2 ? s(42.0f, scale)
                                                : s(30.0f, scale);
-                const Rect list_rect{x, list_y, right, list_y + row_height};
+                const Rect list_rect{x + s(1.0f, scale), list_y,
+                                     right - s(1.0f, scale),
+                                     list_y + row_height};
                 jol_list_row(
                     canvas, list_rect, list_labels[i],
                     i == 0 ? L"32×24" : (i == 1 ? L"32×12" : L""), theme,
@@ -1186,7 +1417,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                     state.hover_list_row == i,
                     i != 2);
                 add_hit(list_rect, HitKind::list, i, true);
-                if (i > 0) separator(canvas, x, list_y, right, theme);
+                if (i > 0) {
+                    separator(canvas, x + s(1.0f, scale), list_y,
+                              right - s(1.0f, scale), theme);
+                }
                 list_y += row_height;
             }
             y += s(128.0f, scale);
@@ -1203,8 +1437,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                           top + s(20.0f, scale)},
                      label, s(14.0f, scale), theme.palette.text);
                 float sx = x + s(120.0f, scale);
-                const std::array<Color, 6> colors = {
-                    p.bg, p.surface, p.border, p.text, p.secondary, p.accent};
+                const std::array<Color, 7> colors = {
+                    p.bg, p.bg2, p.surface, p.border,
+                    p.text, p.secondary, p.accent};
                 for (Color color : colors) {
                     swatch(canvas,
                            Rect{sx, top + s(4.0f, scale),
@@ -1440,6 +1675,43 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                      right - s(16.0f, scale), y + s(45.0f, scale)};
             paint_text_input(canvas, state.field_input_box,
                              state.field_input_state, theme);
+            y += s(72.0f, scale);
+
+            // Markdown sample.
+            text(canvas, Rect{x, y, right, y + s(20.0f, scale)},
+                 L"Markdown", s(12.0f, scale), theme.palette.secondary);
+            y += s(24.0f, scale);
+            panel(canvas, Rect{x, y, right, y + s(160.0f, scale)}, theme);
+            paint_markdown(
+                canvas,
+                Rect{x + s(16.0f, scale), y + s(12.0f, scale),
+                     right - s(16.0f, scale), y + s(148.0f, scale)},
+                L"# JO-DraftUI\n\n纸与线：平、直、细、静。\n\n"
+                L"- 1px 线分隔一切\n- 强调色只给当前和可操作",
+                theme);
+            y += s(172.0f, scale);
+
+            // Shortcut field sample.
+            text(canvas, Rect{x, y, right, y + s(20.0f, scale)},
+                 L"快捷键输入", s(12.0f, scale), theme.palette.secondary);
+            y += s(24.0f, scale);
+            panel(canvas, Rect{x, y, right, y + s(60.0f, scale)}, theme);
+            text(canvas,
+                 Rect{x + s(16.0f, scale), y + s(10.0f, scale),
+                      right - s(236.0f, scale), y + s(30.0f, scale)},
+                 L"截图", s(14.0f, scale), theme.palette.text);
+            text(canvas,
+                 Rect{x + s(16.0f, scale), y + s(30.0f, scale),
+                      right - s(236.0f, scale), y + s(50.0f, scale)},
+                 L"点击后按组合键", s(12.0f, scale),
+                 theme.palette.secondary);
+            state.key_field_rect =
+                Rect{right - s(216.0f, scale), y + s(14.0f, scale),
+                     right - s(16.0f, scale), y + s(46.0f, scale)};
+            key_field(canvas, state.key_field_rect, state.key_spec,
+                      state.key_capturing, theme);
+            add_hit(state.key_field_rect, HitKind::key_field, 0, true);
+            y += s(72.0f, scale);
 
             state.content_max = std::max(
                 0.0f, y + s(120.0f, scale) - content_bottom);
@@ -1548,11 +1820,77 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                 paint_popup(canvas, state.context_layout, state.context_items,
                             theme, state.context_hover);
             }
+            if (state.menu_open >= 0) {
+                const auto& rows = menus[state.menu_open];
+                const float panel_width = s(200.0f, scale);
+                const float padding = s(4.0f, scale);
+                const float row_height = s(28.0f, scale);
+                float panel_height = padding * 2.0f;
+                for (const MenuEntry& row : rows) {
+                    panel_height += row.divider ? theme.px(1.0f) : row_height;
+                }
+                const float panel_x = state.menu_rects[state.menu_open].left;
+                const float panel_y = menu_height();
+                state.menu_panel = Rect{panel_x, panel_y,
+                                        panel_x + panel_width,
+                                        panel_y + panel_height};
+                canvas.fill_rounded_rect(state.menu_panel, theme.px(2.0f),
+                                         theme.palette.surface);
+                canvas.stroke_rounded_rect(state.menu_panel, theme.px(2.0f),
+                                           theme.palette.border,
+                                           theme.px(1.0f));
+                state.menu_row_rects.clear();
+                float row_y = panel_y + padding;
+                for (int i = 0; i < static_cast<int>(rows.size()); ++i) {
+                    const MenuEntry& row = rows[i];
+                    const float height =
+                        row.divider ? theme.px(1.0f) : row_height;
+                    const Rect row_rect{panel_x, row_y,
+                                        panel_x + panel_width,
+                                        row_y + height};
+                    state.menu_row_rects.push_back(row_rect);
+                    if (row.divider) {
+                        canvas.fill_rect(row_rect, theme.palette.border);
+                    } else {
+                        if (state.menu_row_hover == i) {
+                            canvas.fill_rect(
+                                row_rect,
+                                theme.palette.text.with_alpha(0.09f));
+                        }
+                        text(canvas,
+                             Rect{row_rect.left + s(12.0f, scale),
+                                  row_rect.top,
+                                  row_rect.right - s(12.0f, scale),
+                                  row_rect.bottom},
+                             row.label, s(13.0f, scale),
+                             row.action == 0
+                                 ? theme.palette.secondary.with_alpha(0.5f)
+                                 : theme.palette.text);
+                        add_hit(row_rect, HitKind::menu_row, i, false);
+                    }
+                    row_y += height;
+                }
+            }
         });
 
         window.set_dark_titlebar(true);
         if (!window.create(L"JO-DraftUI", 960, 1040)) return 1;
-        window.set_titlebar_theme(true, Palette::dark().bg,
+        // 警告走状态栏，不弹窗、不打断事件循环。
+        window.set_warning_callback([&](std::wstring_view message) {
+            state.status.assign(message.data(), message.size());
+            window.invalidate();
+        });
+        // 中键平移光标：三张图，每组四个 DPI 版本，宿主按窗口缩放选。
+        const bool cursor_middle =
+            window.register_cursor(1, pan_cursor_images(L"pan_middle_vertical"));
+        const bool cursor_north =
+            window.register_cursor(2, pan_cursor_images(L"pan_north"));
+        const bool cursor_south =
+            window.register_cursor(3, pan_cursor_images(L"pan_south"));
+        if (!cursor_middle || !cursor_north || !cursor_south) {
+            state.status = L"光标图未找到";
+        }
+        window.set_titlebar_theme(true, Palette::dark().surface,
                                   Palette::dark().border,
                                   Palette::dark().text);
         return window.run();

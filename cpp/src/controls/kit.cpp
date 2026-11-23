@@ -392,7 +392,7 @@ void paint_nav_row(Canvas& canvas, const Rect& rect, std::wstring_view label,
 void paint_nav_category(Canvas& canvas, const Rect& rect,
                         std::wstring_view label, const Theme& theme,
                         const NavState& state) {
-    if (state.selected) canvas.fill_rect(rect, theme.palette.surface);
+    if (state.selected) canvas.fill_rect(rect, theme.palette.bg);
     else if (state.hover) canvas.fill_rect(rect, hover_color(theme));
     canvas.fill_rect(
         Rect{rect.left, rect.top, rect.left + theme.px(1.0f), rect.bottom},
@@ -603,7 +603,7 @@ void scroll_wheel(ScrollState& state, int delta) {
 
 void paint_segment(Canvas& canvas, const Rect& rect, std::wstring_view label,
                    const Theme& theme, bool selected, bool hover) {
-    if (selected) canvas.fill_rect(rect, theme.palette.surface);
+    if (selected) canvas.fill_rect(rect, theme.palette.bg);
     else if (hover) canvas.fill_rect(rect, hover_color(theme));
     canvas.stroke_rect(rect, selected ? theme.palette.accent
                                       : theme.palette.border);
@@ -733,22 +733,23 @@ void paint_focus_rect(Canvas& canvas, const Rect& rect, const Theme& theme) {
 void paint_menu_bar(Canvas& canvas, const Rect& rect,
                     const std::vector<std::wstring>& labels,
                     int open_index, int hover_index, const Theme& theme) {
-    canvas.fill_rect(rect, theme.palette.bg);
+    canvas.fill_rect(rect, theme.palette.surface);
     canvas.fill_rect(Rect{rect.left, rect.bottom - theme.px(1.0f), rect.right,
                           rect.bottom},
                      theme.palette.border);
     float left = rect.left + theme.px(8.0f);
     for (std::size_t i = 0; i < labels.size(); ++i) {
         const float width =
-            text_width(canvas, labels[i], theme.px(12.0f)) + theme.px(24.0f);
+            text_width(canvas, labels[i], theme.px(13.0f)) + theme.px(24.0f);
         const Rect item{left, rect.top, left + width, rect.bottom};
-        const bool active = static_cast<int>(i) == open_index;
-        if (active) canvas.fill_rect(item, theme.palette.surface);
-        else if (static_cast<int>(i) == hover_index) {
-            canvas.fill_rect(item, hover_color(theme));
+        const bool open = static_cast<int>(i) == open_index;
+        const bool lit = open || static_cast<int>(i) == hover_index;
+        if (lit) {
+            canvas.fill_rect(
+                item, theme.palette.text.with_alpha(open ? 0.12f : 0.09f));
         }
-        draw_text(canvas, item, labels[i], theme.px(12.0f),
-                  active ? theme.palette.text : theme.palette.secondary,
+        draw_text(canvas, item, labels[i], theme.px(13.0f),
+                  lit ? theme.palette.text : theme.palette.secondary,
                   FontWeight::normal, TextAlign::center);
         left += width;
     }
@@ -867,7 +868,7 @@ std::vector<Rect> paint_card_row(Canvas& canvas, const Rect& rect,
                                  const std::vector<std::wstring>& actions,
                                  const Theme& theme, bool selected,
                                  bool hover) {
-    if (selected) canvas.fill_rect(rect, theme.palette.surface);
+    if (selected) canvas.fill_rect(rect, theme.palette.bg);
     else if (hover) canvas.fill_rect(rect, hover_color(theme));
     const float action_height = theme.px(30.0f);
     const float gap = theme.px(8.0f);
