@@ -106,13 +106,15 @@ void paint_result_row(Canvas& canvas, const Rect& rect,
 // ---------------------------------------------------------------------------
 
 struct SplitterState {
-    float position = 232.0f;
+    float position = 260.0f;
     float min_position = 200.0f;
     float max_position = 360.0f;
     float drag_start_x = 0.0f;
     float drag_start_position = 0.0f;
     bool dragging = false;
     bool hover = false;
+    /// 0..1 的悬停/拖动颜色过渡量；负数时按布尔值取 0/1。
+    float hover_t = -1.0f;
 };
 
 /// Paints the 1 px idle / 2 px active line at state.position.
@@ -241,7 +243,7 @@ std::vector<Rect> paint_card_row(Canvas& canvas, const Rect& rect,
                                  std::wstring_view subtitle,
                                  const std::vector<std::wstring>& actions,
                                  const Theme& theme, bool selected = false,
-                                 bool hover = false);
+                                 bool hover = false, int danger_index = -1);
 
 // ---------------------------------------------------------------------------
 // Field layout

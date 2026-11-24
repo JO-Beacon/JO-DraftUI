@@ -113,7 +113,7 @@ std::size_t caret_at(Canvas& canvas, std::wstring_view text, float x,
 void paint_text_input(Canvas& canvas, const Rect& rect,
                       const TextInputState& state, const Theme& theme,
                       const TextInputStyle& style) {
-    const Color danger = Color(0.77f, 0.17f, 0.11f);
+    const Color danger = theme.palette.danger;
     canvas.fill_rect(rect, style.enabled ? theme.palette.bg
                                          : theme.palette.surface);
     canvas.stroke_rect(rect,
@@ -364,7 +364,7 @@ bool input_right_click(Canvas& canvas, TextInputState& state,
 void paint_nav_row(Canvas& canvas, const Rect& rect, std::wstring_view label,
                    wchar_t glyph, const Theme& theme, const NavState& state) {
     if (state.selected) {
-        canvas.fill_rect(rect, theme.palette.surface);
+        canvas.fill_rect(rect, theme.palette.bg);
         canvas.fill_rect(
             Rect{rect.left, rect.top, rect.left + theme.px(2.0f), rect.bottom},
             theme.palette.accent);
@@ -414,7 +414,7 @@ void paint_list_card(Canvas& canvas, const Rect& rect,
             Rect{rect.left, rect.top, rect.left + theme.px(2.0f), rect.bottom},
             theme.palette.accent);
     } else if (state.hover && state.enabled) {
-        canvas.fill_rect(rect, theme.hover_overlay());
+        canvas.fill_rect(rect, hover_color(theme));
     }
     const float icon_size = theme.px(16.0f);
     const float icon_top = rect.top + theme.px(11.0f);
@@ -477,15 +477,14 @@ void paint_result_row(Canvas& canvas, const Rect& rect,
 
 void paint_splitter(Canvas& canvas, const Rect& area,
                     const SplitterState& state, const Theme& theme) {
-    const int line_width = static_cast<int>(
-        state.dragging || state.hover ? theme.px(2.0f) : theme.px(1.0f));
-    const int center = static_cast<int>(state.position + theme.px(5.0f));
-    canvas.fill_rect(
-        Rect{static_cast<float>(center - line_width / 2), area.top,
-             static_cast<float>(center + (line_width + 1) / 2),
-             area.bottom},
-        state.dragging || state.hover ? theme.palette.accent
-                                      : theme.palette.border);
+    const bool lit = state.dragging || state.hover;
+    const float t = state.hover_t >= 0.0f
+                        ? std::clamp(state.hover_t, 0.0f, 1.0f)
+                        : (lit ? 1.0f : 0.0f);
+    const float width = theme.px(1.0f) + theme.px(1.0f) * t;
+    const float left = state.position + theme.px(5.0f) - theme.px(1.0f) * t;
+    canvas.fill_rect(Rect{left, area.top, left + width, area.bottom},
+                     lerp(theme.palette.border, theme.palette.accent, t));
 }
 
 bool splitter_press(SplitterState& state, float x, float hit_width) {
@@ -603,10 +602,13 @@ void scroll_wheel(ScrollState& state, int delta) {
 
 void paint_segment(Canvas& canvas, const Rect& rect, std::wstring_view label,
                    const Theme& theme, bool selected, bool hover) {
-    if (selected) canvas.fill_rect(rect, theme.palette.bg);
-    else if (hover) canvas.fill_rect(rect, hover_color(theme));
-    canvas.stroke_rect(rect, selected ? theme.palette.accent
-                                      : theme.palette.border);
+    if (selected) {
+        canvas.fill_rect(rect, theme.palette.surface);
+    } else if (hover) {
+        canvas.fill_rect(rect, theme.palette.surface.with_alpha(0.6f));
+    }
+    canvas.stroke_rect(rect, selected || hover ? theme.palette.accent
+                                               : theme.palette.border);
     draw_text(canvas, rect, label, theme.px(12.0f),
               selected ? theme.palette.accent : theme.palette.secondary,
               FontWeight::normal, TextAlign::center);
@@ -614,8 +616,13 @@ void paint_segment(Canvas& canvas, const Rect& rect, std::wstring_view label,
 
 void paint_toggle(Canvas& canvas, const Rect& rect, std::wstring_view label,
                   const Theme& theme, bool on, bool hover) {
-    if (hover) canvas.fill_rect(rect, hover_color(theme));
-    canvas.stroke_rect(rect, on ? theme.palette.accent : theme.palette.border);
+    if (on) {
+        canvas.fill_rect(rect, theme.palette.surface);
+    } else if (hover) {
+        canvas.fill_rect(rect, theme.palette.surface.with_alpha(0.6f));
+    }
+    canvas.stroke_rect(rect, on || hover ? theme.palette.accent
+                                         : theme.palette.border);
     draw_text(canvas, rect, label, theme.px(12.0f),
               on ? theme.palette.accent : theme.palette.secondary,
               FontWeight::normal, TextAlign::center);
@@ -867,7 +874,7 @@ std::vector<Rect> paint_card_row(Canvas& canvas, const Rect& rect,
                                  std::wstring_view subtitle,
                                  const std::vector<std::wstring>& actions,
                                  const Theme& theme, bool selected,
-                                 bool hover) {
+                                 bool hover, int danger_index) {
     if (selected) canvas.fill_rect(rect, theme.palette.bg);
     else if (hover) canvas.fill_rect(rect, hover_color(theme));
     const float action_height = theme.px(30.0f);
@@ -898,7 +905,9 @@ std::vector<Rect> paint_card_row(Canvas& canvas, const Rect& rect,
     float left = right - total;
     ButtonStyle style;
     style.bordered = true;
-    for (const std::wstring& action : actions) {
+    for (std::size_t i = 0; i < actions.size(); ++i) {
+        const std::wstring& action = actions[i];
+        style.danger = static_cast<int>(i) == danger_index;
         const Rect button{left, rect.top + (rect.height() - action_height) / 2.0f,
                           left + action_width,
                           rect.top + (rect.height() + action_height) / 2.0f};

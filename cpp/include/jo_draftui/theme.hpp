@@ -20,13 +20,16 @@ struct Palette {
     Color hover = Color(0.0f, 0.0f, 0.0f, 0.0f);
     /// bg 与 surface 之间的一档；放在末尾，保持既有聚合初始化不位移。
     Color bg2 = Color(0.0f, 0.0f, 0.0f, 0.0f);
+    /// 删除、错误、危险动作。
+    Color danger = tokens::dark_danger;
 
     static constexpr Palette dark() {
         return Palette{tokens::dark_bg, tokens::dark_surface,
                        tokens::dark_border, tokens::dark_text,
                        tokens::dark_secondary, tokens::dark_icon,
                        tokens::dark_accent, true,
-                       Color(0.0f, 0.0f, 0.0f, 0.0f), tokens::dark_bg2};
+                       Color(0.0f, 0.0f, 0.0f, 0.0f), tokens::dark_bg2,
+                       tokens::dark_danger};
     }
 
     static constexpr Palette light() {
@@ -34,7 +37,8 @@ struct Palette {
                        tokens::light_border, tokens::light_text,
                        tokens::light_secondary, tokens::light_icon,
                        tokens::light_accent, false,
-                       Color(0.0f, 0.0f, 0.0f, 0.0f), tokens::light_bg2};
+                       Color(0.0f, 0.0f, 0.0f, 0.0f), tokens::light_bg2,
+                       tokens::light_danger};
     }
 };
 

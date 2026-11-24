@@ -65,6 +65,7 @@ void main() {
       expect(palette.secondary, hex(p['secondary']));
       expect(palette.icon, hex(p['icon']));
       expect(palette.accent, hex(p['accent']));
+      expect(palette.danger, hex(p['danger']));
     }
 
     compare(JoPalette.dark, spec['palette']['dark'] as Map<String, dynamic>);

@@ -75,7 +75,7 @@ class JoButton extends StatelessWidget {
     required this.text,
     required this.onTap,
     this.color,
-    this.bordered = false,
+    this.bordered = true,
     this.tip,
     this.danger = false,
   });
@@ -97,7 +97,7 @@ class JoButton extends StatelessWidget {
     final bool enabled = onTap != null;
     final Color base = !enabled
         ? p.secondary.withValues(alpha: 0.5)
-        : (danger ? const Color(0xFFC42B1C) : (color ?? p.secondary));
+        : (danger ? p.danger : (color ?? p.secondary));
     final Widget button = JoTap(
       onTap: onTap,
       opaque: false,

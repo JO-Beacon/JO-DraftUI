@@ -6,7 +6,7 @@
 
 namespace jo::draftui::tokens {
 
-inline constexpr float radius = 2.0f;
+inline constexpr float radius = 0.0f;
 inline constexpr float border_width = 1.0f;
 
 inline constexpr float s1 = 4.0f;
@@ -36,6 +36,7 @@ inline constexpr Color dark_text = Color::from_argb(0xFFE6E3DCu);
 inline constexpr Color dark_secondary = Color::from_argb(0xFF8A8F98u);
 inline constexpr Color dark_icon = Color::from_argb(0xFF8A8F98u);
 inline constexpr Color dark_accent = Color::from_argb(0xFF8AA0B8u);
+inline constexpr Color dark_danger = Color::from_argb(0xFFC42B1Cu);
 
 inline constexpr Color light_bg = Color::from_argb(0xFFF5F2ECu);
 inline constexpr Color light_bg2 = Color::from_argb(0xFFF8F6F1u);
@@ -45,5 +46,6 @@ inline constexpr Color light_text = Color::from_argb(0xFF1C1B19u);
 inline constexpr Color light_secondary = Color::from_argb(0xFF6E6A62u);
 inline constexpr Color light_icon = Color::from_argb(0xFF6E6A62u);
 inline constexpr Color light_accent = Color::from_argb(0xFF4A6B8Au);
+inline constexpr Color light_danger = Color::from_argb(0xFFC42B1Cu);
 
 }  // namespace jo::draftui::tokens

@@ -46,6 +46,6 @@ void main() {
   test('调色板明暗两套字段完整', () {
     expect(JoPalette.dark.isDark, isTrue);
     expect(JoPalette.light.isDark, isFalse);
-    expect(JoShape.radius, 2);
+    expect(JoShape.radius, 0);
   });
 }

@@ -35,6 +35,38 @@ Widget wrapWith(JoSettings settings, Widget child) =>
     _wrapCore(settings, child);
 
 void main() {
+  testWidgets('JoTextEditingController 给组合态加 accent 下划线', (tester) async {
+    final JoTextEditingController controller = JoTextEditingController(
+      text: '示例组合中',
+    );
+    controller.value = controller.value.copyWith(
+      selection: const TextSelection.collapsed(offset: 5),
+      composing: const TextRange(start: 2, end: 5),
+    );
+
+    late TextSpan span;
+    await tester.pumpWidget(
+      wrap(
+        Builder(
+          builder: (BuildContext context) {
+            span = controller.buildTextSpan(
+              context: context,
+              style: const TextStyle(fontSize: 13),
+              withComposing: true,
+            );
+            return const SizedBox();
+          },
+        ),
+      ),
+    );
+
+    final TextSpan composing = span.children![1] as TextSpan;
+    expect(composing.text, '组合中');
+    expect(composing.style!.color, JoPalette.dark.accent);
+    expect(composing.style!.decoration, TextDecoration.underline);
+    expect(composing.style!.decorationColor, JoPalette.dark.accent);
+  });
+
   testWidgets('JoDropdown 展开、选中、收起', (tester) async {
     String? picked;
     await tester.pumpWidget(

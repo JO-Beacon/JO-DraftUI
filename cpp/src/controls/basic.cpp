@@ -6,12 +6,6 @@
 namespace jo::draftui {
 namespace {
 
-Color overlay_color(const Theme& theme, const Interaction& state) {
-    if (state.pressed) return theme.pressed_overlay();
-    if (state.hover) return theme.hover_overlay();
-    return Color(0.0f, 0.0f, 0.0f, 0.0f);
-}
-
 Color disabled_color(const Theme& theme) {
     return theme.palette.secondary.with_alpha(0.5f);
 }
@@ -22,21 +16,30 @@ void paint_button(Canvas& canvas, const Rect& rect, std::wstring_view text,
                   const Theme& theme, const Interaction& state,
                   const ButtonStyle& style) {
     const float radius = 0.0f;
+    const float t = state.hover_t >= 0.0f
+                        ? std::clamp(state.hover_t, 0.0f, 1.0f)
+                        : ((state.hover || state.pressed) ? 1.0f : 0.0f);
     const Color base = !state.enabled
                            ? disabled_color(theme)
-                           : (style.danger ? Color(0.77f, 0.17f, 0.11f)
+                           : (style.danger ? theme.palette.danger
                                            : (style.primary ? theme.palette.accent
                                                             : theme.palette.secondary));
-    const Color overlay = state.enabled ? overlay_color(theme, state)
-                                        : Color(0.0f, 0.0f, 0.0f, 0.0f);
+    Color overlay(0.0f, 0.0f, 0.0f, 0.0f);
+    if (state.enabled) {
+        if (state.pressed) {
+            overlay = base.with_alpha(0.20f);
+        } else if (t > 0.0f) {
+            overlay = base.with_alpha(0.09f * t);
+        }
+    }
     if (overlay.a > 0.0f) {
         canvas.fill_rounded_rect(rect, radius, overlay);
     }
 
     if (style.bordered) {
-        const Color border = state.enabled && (state.hover || state.pressed)
-                                 ? theme.palette.accent
-                                 : theme.palette.border;
+        const Color border =
+            state.enabled ? lerp(theme.palette.border, base, t)
+                          : theme.palette.border;
         canvas.stroke_rounded_rect(rect, radius, border,
                                    theme.px(tokens::border_width));
     }
@@ -44,9 +47,10 @@ void paint_button(Canvas& canvas, const Rect& rect, std::wstring_view text,
     TextStyle style_text;
     style_text.family = FontFamily::sans;
     style_text.size = theme.px(theme.type.meta_size);
+    const Color hover_text = style.danger ? base : theme.palette.text;
     style_text.color = !state.enabled
                            ? disabled_color(theme)
-                           : style.primary ? theme.palette.accent : base;
+                           : lerp(base, hover_text, t);
     style_text.align = TextAlign::center;
     style_text.center_vertical = true;
     canvas.draw_text(rect, text, style_text);
@@ -54,9 +58,21 @@ void paint_button(Canvas& canvas, const Rect& rect, std::wstring_view text,
 
 void paint_icon_action(Canvas& canvas, const Rect& rect,
                        std::wstring_view glyph, const Theme& theme,
-                       const Interaction& state, bool inverted) {
-    const Color overlay = state.enabled ? overlay_color(theme, state)
-                                        : Color(0.0f, 0.0f, 0.0f, 0.0f);
+                       const Interaction& state, bool inverted, float hover_t) {
+    const float t = state.pressed
+                        ? 1.0f
+                        : (hover_t >= 0.0f
+                               ? std::clamp(hover_t, 0.0f, 1.0f)
+                               : (state.hover ? 1.0f : 0.0f));
+    Color overlay(0.0f, 0.0f, 0.0f, 0.0f);
+    if (state.enabled) {
+        if (inverted) {
+            overlay = theme.palette.text.with_alpha(0.28f * t);
+        } else {
+            overlay = theme.palette.text.with_alpha(
+                (state.pressed ? 0.20f : 0.09f) * t);
+        }
+    }
     const Color background = inverted
                                  ? alpha_blend(theme.palette.accent, overlay)
                                  : overlay;
@@ -70,10 +86,9 @@ void paint_icon_action(Canvas& canvas, const Rect& rect,
     text.center_vertical = true;
     text.color = !state.enabled
                      ? disabled_color(theme)
-                     : inverted ? theme.palette.bg
-                                : (state.hover || state.pressed
-                                       ? theme.palette.text
-                                       : theme.palette.icon);
+                     : inverted
+                           ? theme.palette.bg
+                           : lerp(theme.palette.icon, theme.palette.text, t);
     canvas.draw_text(rect, glyph, text);
 }
 
@@ -86,8 +101,9 @@ void paint_list_row(Canvas& canvas, const Rect& rect, std::wstring_view title,
                               rect.bottom},
                          theme.palette.accent);
     } else if (state.hover && state.enabled) {
-        canvas.fill_rect(rect, state.pressed ? theme.pressed_overlay()
-                                             : theme.hover_overlay());
+        canvas.fill_rect(rect, state.pressed
+                                   ? theme.palette.text.with_alpha(0.20f)
+                                   : theme.palette.text.with_alpha(0.09f));
     }
 
     const float left = rect.left + theme.px(tokens::s3);

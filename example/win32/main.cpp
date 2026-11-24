@@ -54,6 +54,36 @@ struct HitTarget {
     HitKind kind = HitKind::nav;
     int index = 0;
     bool content = false;
+    bool enabled = true;
+};
+
+/// 120ms easeOut 的 0..1 过渡，只给悬停底色/描边用。
+struct HoverAnim {
+    float from = 0.0f;
+    float to = 0.0f;
+    float value = 0.0f;
+    std::uint64_t started = 0;
+    bool animating = false;
+
+    void target(float next, std::uint64_t now) {
+        if (next == to) return;
+        from = value;
+        to = next;
+        started = now;
+        animating = from != to;
+    }
+
+    void update(std::uint64_t now) {
+        if (!animating) return;
+        const float t =
+            std::clamp(static_cast<float>(now - started) / 120.0f, 0.0f, 1.0f);
+        const float eased = 1.0f - (1.0f - t) * (1.0f - t);
+        value = from + (to - from) * eased;
+        if (t >= 1.0f) {
+            value = to;
+            animating = false;
+        }
+    }
 };
 
 struct GalleryState {
@@ -97,9 +127,9 @@ struct GalleryState {
     float mouse_y = 0.0f;
     Rect dialog_ok{};
     Rect dialog_cancel{};
-    float side_width = 232.0f;
+    float side_width = 260.0f;
     float split_start_x = 0.0f;
-    float split_start_width = 232.0f;
+    float split_start_width = 260.0f;
     bool split_drag = false;
     bool window_scroll_drag = false;
     bool window_scroll_hover = false;
@@ -121,6 +151,18 @@ struct GalleryState {
     int hover_icon = -1;
     int hover_card_action = -1;
     int hover_task_cancel = -1;
+    bool hover_theme = false;
+    std::array<HoverAnim, 3> button_anim;
+    std::array<HoverAnim, 3> segment_anim;
+    std::array<HoverAnim, 3> segment_selected_anim;
+    std::array<HoverAnim, 3> icon_anim;
+    HoverAnim theme_anim;
+    HoverAnim task_cancel_anim;
+    HoverAnim toggle_anim;
+    HoverAnim toggle_selected_anim;
+    HoverAnim splitter_anim;
+    bool hover_anim_timer = false;
+    bool hover_anims_active = false;
     bool task_cancelled = false;
     Rect task_cancel_rect{};
     std::vector<Rect> card_action_rects;
@@ -152,6 +194,7 @@ Palette blend_palette(const Palette& from, const Palette& to, float t) {
     result.secondary = lerp(from.secondary, to.secondary, t);
     result.icon = lerp(from.icon, to.icon, t);
     result.accent = lerp(from.accent, to.accent, t);
+    result.danger = lerp(from.danger, to.danger, t);
     result.is_dark = t < 0.5f ? from.is_dark : to.is_dark;
     return result;
 }
@@ -193,7 +236,6 @@ void separator(Canvas& canvas, float x1, float y, float x2,
                      theme.palette.border);
 }
 
-Color jol_hover_color() { return Color::from_argb(0xFF1C1F25u); }
 
 /// 中键平移光标的四个 DPI 版本。热点在图片中心，按倍数换算。
 std::vector<CursorImage> pan_cursor_images(const wchar_t* stem) {
@@ -266,13 +308,26 @@ void key_field(Canvas& canvas, const Rect& area, std::wstring_view spec,
 }
 
 void jol_button(Canvas& canvas, const Rect& area, std::wstring_view label,
-                const Theme& theme, bool primary, bool enabled, bool hover) {
-    if (hover && enabled) canvas.fill_rect(area, jol_hover_color());
-    canvas.stroke_rect(area, hover && enabled ? theme.palette.accent
-                                              : theme.palette.border);
+                const Theme& theme, bool primary, bool enabled, bool hover,
+                float hover_t = -1.0f, bool bordered = true,
+                bool hover_text = true, bool danger = false) {
+    if (hover_t < 0.0f) hover_t = hover ? 1.0f : 0.0f;
+    const float t = enabled ? std::clamp(hover_t, 0.0f, 1.0f) : 0.0f;
+    const Color base = danger ? theme.palette.danger
+                              : (primary ? theme.palette.accent
+                                         : theme.palette.secondary);
+    if (t > 0.0f) {
+        canvas.fill_rect(area, base.with_alpha(0.09f * t));
+    }
+    if (bordered) {
+        canvas.stroke_rect(
+            area, enabled ? lerp(theme.palette.border, base, t)
+                          : theme.palette.border);
+    }
+    const Color hover_color = danger ? base : theme.palette.text;
     text(canvas, area, label, theme.px(12.0f),
          !enabled ? theme.palette.secondary.with_alpha(0.5f)
-                  : (primary ? theme.palette.accent : theme.palette.secondary),
+                  : (hover_text ? lerp(base, hover_color, t) : base),
          FontWeight::normal, TextAlign::center, true);
 }
 
@@ -285,7 +340,7 @@ void jol_nav_row(Canvas& canvas, const Rect& area, std::wstring_view label,
             Rect{area.left, area.top, area.left + theme.px(2.0f), area.bottom},
             theme.palette.accent);
     } else if (hover) {
-        canvas.fill_rect(area, jol_hover_color());
+        canvas.fill_rect(area, theme.palette.text.with_alpha(0.09f));
     }
     glyph(canvas,
           Rect{area.left + theme.px(12.0f), area.top,
@@ -310,7 +365,7 @@ void jol_list_row(Canvas& canvas, const Rect& area, std::wstring_view title,
             Rect{area.left, area.top, area.left + theme.px(2.0f), area.bottom},
             theme.palette.accent);
     } else if (hover && enabled) {
-        canvas.fill_rect(area, jol_hover_color());
+        canvas.fill_rect(area, theme.palette.text.with_alpha(0.09f));
     }
     const float left = area.left + theme.px(16.0f);
     const float right = area.right - theme.px(16.0f);
@@ -335,7 +390,7 @@ void jol_category_row(Canvas& canvas, const Rect& area,
                       std::wstring_view label, const Theme& theme,
                       bool selected, bool hover) {
     if (selected) canvas.fill_rect(area, theme.palette.bg);
-    else if (hover) canvas.fill_rect(area, jol_hover_color());
+    else if (hover) canvas.fill_rect(area, theme.palette.text.with_alpha(0.09f));
     canvas.fill_rect(
         Rect{area.left, area.top, area.left + theme.px(1.0f), area.bottom},
         selected ? theme.palette.accent : theme.palette.border);
@@ -359,8 +414,22 @@ void jol_input(Canvas& canvas, const Rect& area, std::wstring_view value,
 }
 
 void segment(Canvas& canvas, const Rect& area, std::wstring_view value,
-             const Theme& theme, bool selected, bool hover = false) {
-    jol_button(canvas, area, value, theme, selected, true, hover);
+             const Theme& theme, bool selected, float selected_t,
+             bool hover, float hover_t) {
+    if (selected_t < 0.0f) selected_t = selected ? 1.0f : 0.0f;
+    if (hover_t < 0.0f) hover_t = hover ? 1.0f : 0.0f;
+    const float st = std::clamp(selected_t, 0.0f, 1.0f);
+    const float ht = std::clamp(hover_t, 0.0f, 1.0f);
+    const float fill = st + (1.0f - st) * 0.6f * ht;
+    if (fill > 0.0f) {
+        canvas.fill_rect(area, theme.palette.surface.with_alpha(fill));
+    }
+    canvas.stroke_rect(
+        area, lerp(theme.palette.border, theme.palette.accent,
+                   std::max(st, ht)));
+    text(canvas, area, value, theme.px(12.0f),
+         lerp(theme.palette.secondary, theme.palette.accent, st),
+         FontWeight::normal, TextAlign::center, true);
 }
 
 
@@ -428,13 +497,13 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 
         const std::array<std::wstring, 6> items = {
             L"基元", L"按钮", L"选择", L"输入", L"容器", L"反馈"};
-        const std::array<std::wstring, 3> menu_items = {L"文件", L"编辑",
-                                                        L"帮助"};
+        const std::array<std::wstring, 3> menu_items = {L"布局", L"菜单1",
+                                                        L"菜单2"};
         // 与 Flutter 展厅同一套菜单内容；action 0 表示不可用。
         const std::array<std::vector<MenuEntry>, 3> menus = {{
-            {{L"打开世界…", 1}, {L"保存", 2}, {L"", 0, true}, {L"退出", 0}},
-            {{L"撤销", 0}, {L"重做", 0}},
-            {{L"关于", 3}},
+            {{L"菜单项1", 1}, {L"菜单项2", 2}, {L"", 0, true}, {L"菜单项3", 0}},
+            {{L"菜单项4", 0}, {L"菜单项5", 0}},
+            {{L"菜单项6", 3}},
         }};
 
         auto left_width = [&] { return s(state.side_width, state.scale); };
@@ -558,6 +627,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             state.hover_toggle = -1;
             state.hover_button = -1;
             state.hover_icon = -1;
+            state.hover_theme = false;
             state.menu_hover = -1;
             state.menu_row_hover = -1;
             const float hit_y = y + state.content_scroll;
@@ -600,6 +670,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                     case HitKind::task_cancel:
                         state.hover_task_cancel = hit.index;
                         break;
+                    case HitKind::theme:
+                        state.hover_theme = true;
+                        break;
                     default:
                         break;
                 }
@@ -620,6 +693,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             state.hover_toggle = -1;
             state.hover_button = -1;
             state.hover_icon = -1;
+            state.hover_theme = false;
             state.hover_card_action = -1;
             state.hover_task_cancel = -1;
             state.menu_hover = -1;
@@ -827,13 +901,13 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                     const MenuEntry& row =
                         menus[state.menu_open][row_hit->index];
                     if (row.action == 1) {
-                        state.status = L"打开世界";
+                        state.status = L"菜单项1";
                         state.menu_open = -1;
                     } else if (row.action == 2) {
-                        state.status = L"已保存";
+                        state.status = L"菜单项2";
                         state.menu_open = -1;
                     } else if (row.action == 3) {
-                        state.status = L"JO-DraftUI 0.1.0";
+                        state.status = L"菜单项6";
                         state.menu_open = -1;
                     }
                 } else if (!state.menu_panel.contains(x, y)) {
@@ -1030,6 +1104,13 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                 px < left_width() + s(10.0f, state.scale)) {
                 return CursorRef::system(CursorShape::resize_we);
             }
+            for (const HitTarget& hit : state.hits) {
+                const float hit_y =
+                    py + (hit.content ? state.content_scroll : 0.0f);
+                if (hit.enabled && hit.rect.contains(px, hit_y)) {
+                    return CursorRef::system(CursorShape::hand);
+                }
+            }
             return CursorRef::system(CursorShape::arrow);
         });
         window.set_middle_button_callback([&](float x, float y, bool down) {
@@ -1078,7 +1159,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             const float split_left = left_width();
             if (x >= split_left &&
                 x < split_left + s(10.0f, state.scale)) {
-                state.side_width = 232.0f;
+                state.side_width = 260.0f;
                 window.invalidate();
                 return;
             }
@@ -1153,10 +1234,68 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             state.canvas = &canvas;
             state.scale = scale;
             state.client_rect = client;
+
+            // Hover transitions: 120ms easeOut, only fill and border.
+            const std::uint64_t anim_now = GetTickCount64();
+            const bool split_hover =
+                state.mouse_x >= left_width() &&
+                state.mouse_x < left_width() + s(10.0f, scale) &&
+                state.mouse_y >= menu_height() &&
+                state.mouse_y < client.height() - status_height();
+            const auto animate = [&](HoverAnim& anim, bool lit) {
+                anim.target(lit ? 1.0f : 0.0f, anim_now);
+                anim.update(anim_now);
+            };
+            for (int i = 0; i < 3; ++i) {
+                animate(state.button_anim[i], state.hover_button == i);
+                animate(state.segment_anim[i], state.hover_segment == i);
+                animate(state.segment_selected_anim[i], state.segment == i);
+                animate(state.icon_anim[i], state.hover_icon == i);
+            }
+            animate(state.theme_anim, state.hover_theme);
+            animate(state.task_cancel_anim, state.hover_task_cancel == 0);
+            animate(state.toggle_anim, state.hover_toggle == 0);
+            animate(state.toggle_selected_anim, state.toggle);
+            animate(state.splitter_anim, split_hover || state.split_drag);
+            state.hover_anims_active = false;
+            for (const HoverAnim& anim : state.button_anim) {
+                state.hover_anims_active |= anim.animating;
+            }
+            for (const HoverAnim& anim : state.segment_anim) {
+                state.hover_anims_active |= anim.animating;
+            }
+            for (const HoverAnim& anim : state.segment_selected_anim) {
+                state.hover_anims_active |= anim.animating;
+            }
+            for (const HoverAnim& anim : state.icon_anim) {
+                state.hover_anims_active |= anim.animating;
+            }
+            state.hover_anims_active |=
+                state.theme_anim.animating ||
+                state.task_cancel_anim.animating ||
+                state.toggle_anim.animating ||
+                state.toggle_selected_anim.animating ||
+                state.splitter_anim.animating;
+            if (state.hover_anims_active && !state.hover_anim_timer) {
+                state.hover_anim_timer = true;
+                window.set_timer(
+                    3, 16,
+                    [&] {
+                        if (!state.hover_anims_active) {
+                            state.hover_anim_timer = false;
+                            window.kill_timer(3);
+                            return;
+                        }
+                        window.invalidate();
+                    },
+                    jo::draftui::TimerMode::repeat);
+            }
+
             state.hits.clear();
             const auto add_hit = [&](const Rect& rect, HitKind kind, int index,
-                                     bool content) {
-                state.hits.push_back(HitTarget{rect, kind, index, content});
+                                     bool content, bool enabled = true) {
+                state.hits.push_back(
+                    HitTarget{rect, kind, index, content, enabled});
             };
             Palette palette = state.dark_theme ? Palette::dark()
                                               : Palette::light();
@@ -1239,9 +1378,15 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             canvas.fill_rect(Rect{split, menu_height(), split + s(10.0f, scale),
                                   left_bottom},
                              theme.palette.bg);
-            canvas.fill_rect(Rect{split + s(5.0f, scale), menu_height(),
-                                  split + s(6.0f, scale), left_bottom},
-                             theme.palette.border);
+            const float split_width =
+                s(1.0f, scale) + s(1.0f, scale) * state.splitter_anim.value;
+            const float split_left =
+                split + s(5.0f, scale) - s(1.0f, scale) * state.splitter_anim.value;
+            canvas.fill_rect(
+                Rect{split_left, menu_height(), split_left + split_width,
+                     left_bottom},
+                lerp(theme.palette.border, theme.palette.accent,
+                     state.splitter_anim.value));
 
             // Center content.
             const float x = content_left();
@@ -1260,7 +1405,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                                     y + s(30.0f, scale)};
             jol_button(canvas, theme_button,
                        state.dark_theme ? L"深色" : L"浅色", theme, false,
-                       true, false);
+                       true, state.hover_theme, state.theme_anim.value);
             add_hit(theme_button, HitKind::theme, 0, true);
             y += s(30.0f, scale);
 
@@ -1283,7 +1428,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                 const Rect button =
                     button_rect(i, buttons_left, y + s(12.0f, scale));
                 jol_button(canvas, button, labels[i], theme, false, true,
-                           state.hover_button == i);
+                           state.hover_button == i,
+                           state.button_anim[i].value, true, true, i == 2);
                 add_hit(button, HitKind::button, i, true);
             }
             text(canvas, Rect{x + s(16.0f, scale), y + s(66.0f, scale),
@@ -1293,6 +1439,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             primary_style.primary = true;
             ButtonStyle danger_style;
             danger_style.danger = true;
+            ButtonStyle disabled_style;
             Interaction primary_state;
             Interaction danger_state;
             Interaction disabled_state;
@@ -1305,7 +1452,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                          L"危险", theme, danger_state, danger_style);
             paint_button(canvas,
                          button_rect(2, buttons_left, y + s(78.0f, scale)),
-                         L"禁用", theme, disabled_state);
+                         L"禁用", theme, disabled_state, disabled_style);
             y += s(132.0f, scale);
 
             // Icon actions.
@@ -1330,7 +1477,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                 icon_state.hover = state.hover_icon == i;
                 const std::wstring icon_text(1, icon_glyphs[i]);
                 paint_icon_action(canvas, icon_rect, icon_text, theme,
-                                  icon_state, i == 2);
+                                  icon_state, i == 2,
+                                  state.icon_anim[i].value);
                 add_hit(icon_rect, HitKind::icon, i, true);
             }
             if (state.hover_icon >= 0) {
@@ -1366,7 +1514,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                         s(68.0f + 76.0f * static_cast<float>(i), scale),
                     seg_y + s(30.0f, scale)};
                 segment(canvas, segment_rect, seg_labels[i], theme,
-                        state.segment == i, state.hover_segment == i);
+                        state.segment == i, state.segment_selected_anim[i].value,
+                        state.hover_segment == i, state.segment_anim[i].value);
                 add_hit(segment_rect, HitKind::segment, i, true);
             }
             separator(canvas, x, y + s(42.0f, scale), right, theme);
@@ -1380,7 +1529,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             const Rect toggle =
                 toggle_rect(right - s(88.0f, scale), y + s(57.0f, scale));
             segment(canvas, toggle, state.toggle ? L"启用" : L"禁用", theme,
-                    state.toggle, state.hover_toggle == 0);
+                    state.toggle, state.toggle_selected_anim.value,
+                    state.hover_toggle == 0, state.toggle_anim.value);
             add_hit(toggle, HitKind::toggle, 0, true);
             separator(canvas, x, y + s(102.0f, scale), right, theme);
             text(canvas, Rect{x + s(16.0f, scale), y + s(111.0f, scale),
@@ -1416,7 +1566,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                     state.list_selected == i,
                     state.hover_list_row == i,
                     i != 2);
-                add_hit(list_rect, HitKind::list, i, true);
+                add_hit(list_rect, HitKind::list, i, true, i != 2);
                 if (i > 0) {
                     separator(canvas, x + s(1.0f, scale), list_y,
                               right - s(1.0f, scale), theme);
@@ -1513,7 +1663,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             state.card_action_rects = paint_card_row(
                 canvas, Rect{x, y, right, y + s(58.0f, scale)},
                 L"示例项目", L"副标题示例",
-                std::vector<std::wstring>{L"编辑", L"删除"}, theme);
+                std::vector<std::wstring>{L"编辑", L"删除"}, theme, false,
+                false, 1);
             for (std::size_t i = 0; i < state.card_action_rects.size(); ++i) {
                 add_hit(state.card_action_rects[i], HitKind::card_action,
                         static_cast<int>(i), true);
@@ -1581,7 +1732,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                      Rect{x + s(16.0f, scale), row_top,
                           right - s(16.0f, scale), row_top + s(20.0f, scale)},
                      task_label, s(12.0f, scale),
-                     i == 2 ? Color(0.77f, 0.17f, 0.11f)
+                     i == 2 ? theme.palette.danger
                             : theme.palette.text);
                 const bool show_cancel = i == 0 && !cancelled;
                 const Rect bar{x + s(16.0f, scale),
@@ -1595,7 +1746,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                         Rect{bar.left, bar.top,
                              bar.left + bar.width() * task_ratios[i],
                              bar.bottom},
-                        Color(0.77f, 0.17f, 0.11f));
+                        theme.palette.danger);
                 } else {
                     paint_progress_bar(canvas, bar,
                                        cancelled ? 0.0f : task_ratios[i],
@@ -1606,8 +1757,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                         Rect{right - s(88.0f, scale), row_top + s(2.0f, scale),
                              right - s(16.0f, scale),
                              row_top + s(28.0f, scale)};
-                    jol_button(canvas, state.task_cancel_rect, L"取消", theme,
-                               false, true, state.hover_task_cancel == 0);
+                jol_button(canvas, state.task_cancel_rect, L"取消", theme,
+                           false, true, state.hover_task_cancel == 0,
+                           state.task_cancel_anim.value);
                     add_hit(state.task_cancel_rect, HitKind::task_cancel, 0,
                             true);
                 }
@@ -1763,7 +1915,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             const float status_top = client.height() - status_height();
             canvas.fill_rect(Rect{0.0f, status_top, client.width(),
                                   client.height()},
-                             theme.palette.bg);
+                             theme.palette.surface);
             separator(canvas, 0.0f, status_top, client.width(), theme);
             text(canvas,
                  Rect{s(12.0f, scale), status_top,
@@ -1834,9 +1986,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                 state.menu_panel = Rect{panel_x, panel_y,
                                         panel_x + panel_width,
                                         panel_y + panel_height};
-                canvas.fill_rounded_rect(state.menu_panel, theme.px(2.0f),
+                canvas.fill_rounded_rect(state.menu_panel,
+                                         theme.px(jo::draftui::tokens::radius),
                                          theme.palette.surface);
-                canvas.stroke_rounded_rect(state.menu_panel, theme.px(2.0f),
+                canvas.stroke_rounded_rect(state.menu_panel,
+                                           theme.px(jo::draftui::tokens::radius),
                                            theme.palette.border,
                                            theme.px(1.0f));
                 state.menu_row_rects.clear();
@@ -1866,7 +2020,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                              row.action == 0
                                  ? theme.palette.secondary.with_alpha(0.5f)
                                  : theme.palette.text);
-                        add_hit(row_rect, HitKind::menu_row, i, false);
+                        add_hit(row_rect, HitKind::menu_row, i, false,
+                                row.action != 0);
                     }
                     row_y += height;
                 }

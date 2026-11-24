@@ -13,6 +13,7 @@ class JoPalette {
     required this.secondary,
     required this.icon,
     required this.accent,
+    required this.danger,
     required this.isDark,
   });
 
@@ -30,6 +31,10 @@ class JoPalette {
   final Color icon;
 
   final Color accent;
+
+  /// 删除、错误、危险动作。
+  final Color danger;
+
   final bool isDark;
 
   /// 暗 · 机器
@@ -42,6 +47,7 @@ class JoPalette {
     secondary: Color(0xFF8A8F98),
     icon: Color(0xFF8A8F98),
     accent: Color(0xFF8AA0B8),
+    danger: Color(0xFFC42B1C),
     isDark: true,
   );
 
@@ -55,6 +61,7 @@ class JoPalette {
     secondary: Color(0xFF6E6A62),
     icon: Color(0xFF6E6A62),
     accent: Color(0xFF4A6B8A),
+    danger: Color(0xFFC42B1C),
     isDark: false,
   );
 
@@ -72,6 +79,7 @@ class JoPalette {
       secondary: Color.lerp(a.secondary, b.secondary, t)!,
       icon: Color.lerp(a.icon, b.icon, t)!,
       accent: Color.lerp(a.accent, b.accent, t)!,
+      danger: Color.lerp(a.danger, b.danger, t)!,
       isDark: t < 0.5 ? a.isDark : b.isDark,
     );
   }
@@ -139,7 +147,7 @@ class JoSpace {
 
 /// 形状：直角 / 极小圆角，细线，零阴影。
 class JoShape {
-  static const double radius = 2;
+  static const double radius = 0;
   static const BorderRadius br = BorderRadius.all(Radius.circular(radius));
   static Border border(Color color) => Border.all(color: color, width: 1);
   static BorderSide side(Color color) => BorderSide(color: color, width: 1);

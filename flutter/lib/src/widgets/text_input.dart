@@ -5,6 +5,50 @@ import 'package:flutter/material.dart'
 
 import '../tokens.dart';
 
+/// 文本控制器：IME 组合态用强调色下划线显示。
+class JoTextEditingController extends TextEditingController {
+  JoTextEditingController({super.text});
+
+  @override
+  TextSpan buildTextSpan({
+    required BuildContext context,
+    TextStyle? style,
+    required bool withComposing,
+  }) {
+    final TextRange composing = value.composing;
+    final String text = value.text;
+    if (!withComposing ||
+        !composing.isValid ||
+        composing.isCollapsed ||
+        composing.start < 0 ||
+        composing.end > text.length) {
+      return super.buildTextSpan(
+        context: context,
+        style: style,
+        withComposing: withComposing,
+      );
+    }
+    final JoPalette p = JoTheme.of(context);
+    final TextStyle base = style ?? const TextStyle();
+    final int start = composing.start;
+    final int end = composing.end;
+    final TextStyle composingStyle = base.copyWith(
+      color: p.accent,
+      decoration: TextDecoration.underline,
+      decorationColor: p.accent,
+      decorationThickness: 1.5,
+    );
+    return TextSpan(
+      style: base,
+      children: <TextSpan>[
+        if (start > 0) TextSpan(text: text.substring(0, start)),
+        TextSpan(text: text.substring(start, end), style: composingStyle),
+        if (end < text.length) TextSpan(text: text.substring(end)),
+      ],
+    );
+  }
+}
+
 /// 输入框：`CupertinoTextField` + 提示文字，不挂 Material 的 `TextField`。
 ///
 /// 选字、双击选词、右键菜单都由 Cupertino 那一层补齐；菜单外观换成
@@ -266,7 +310,7 @@ class _JoInputState extends State<JoInput> {
   @override
   void initState() {
     super.initState();
-    _c = TextEditingController(text: widget.initial);
+    _c = JoTextEditingController(text: widget.initial);
     _sent = widget.initial;
   }
 
@@ -363,7 +407,7 @@ class _JoTextInputState extends State<JoTextInput> {
     if (widget.controller != null) {
       _controller = widget.controller!;
     } else {
-      _controller = TextEditingController(text: widget.initial ?? '');
+      _controller = JoTextEditingController(text: widget.initial ?? '');
       _ownController = true;
     }
     _focus.canRequestFocus = widget.enabled;
@@ -394,7 +438,7 @@ class _JoTextInputState extends State<JoTextInput> {
   Widget build(BuildContext context) {
     final p = JoTheme.of(context);
     final bool focused = widget.enabled && _focus.hasFocus;
-    const Color danger = Color(0xFFC42B1C);
+    final Color danger = p.danger;
     final Color border = !widget.enabled
         ? p.border
         : (widget.error ? danger : (focused ? p.accent : p.border));

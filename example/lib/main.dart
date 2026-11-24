@@ -129,7 +129,7 @@ class _GalleryState extends State<Gallery> {
   ];
 
   final ScrollController _scroll = ScrollController();
-  final TextEditingController _imeController = TextEditingController();
+  final TextEditingController _imeController = JoTextEditingController();
   Timer? _scrollTimer;
   Offset _anchor = Offset.zero;
   double _velocity = 0;
@@ -367,20 +367,26 @@ class _GalleryState extends State<Gallery> {
           children: [
             JoMenuBar(
               menus: [
-                JoMenu('文件', [
+                JoMenu('布局', [
                   JoMenuItem(
-                    '打开世界…',
-                    onTap: () => setState(() => status = '打开世界'),
+                    '菜单项1',
+                    onTap: () => setState(() => status = '菜单项1'),
                   ),
-                  JoMenuItem('保存', onTap: () => setState(() => status = '已保存')),
-                  const JoMenuItem('', divider: true),
-                  const JoMenuItem('退出'),
-                ]),
-                JoMenu('编辑', [const JoMenuItem('撤销'), const JoMenuItem('重做')]),
-                JoMenu('帮助', [
                   JoMenuItem(
-                    '关于',
-                    onTap: () => setState(() => status = 'JO-DraftUI 0.1.0'),
+                    '菜单项2',
+                    onTap: () => setState(() => status = '菜单项2'),
+                  ),
+                  const JoMenuItem('', divider: true),
+                  const JoMenuItem('菜单项3'),
+                ]),
+                JoMenu('菜单1', [
+                  const JoMenuItem('菜单项4'),
+                  const JoMenuItem('菜单项5'),
+                ]),
+                JoMenu('菜单2', [
+                  JoMenuItem(
+                    '菜单项6',
+                    onTap: () => setState(() => status = '菜单项6'),
                   ),
                 ]),
               ],
@@ -524,7 +530,7 @@ class _GalleryState extends State<Gallery> {
               children: [
                 JoField(
                   label: '文字按钮',
-                  hint: '细线、极小圆角',
+                  hint: '细线、直角',
                   child: Row(
                     children: [
                       JoButton(text: '保存', onTap: () {}),
@@ -982,7 +988,7 @@ class _GalleryState extends State<Gallery> {
     bool showCancel = false,
     VoidCallback? onCancel,
   }) {
-    const Color danger = Color(0xFFC42B1C);
+    final Color danger = p.danger;
     return Padding(
       padding: const EdgeInsets.symmetric(
         horizontal: JoSpace.s3,
